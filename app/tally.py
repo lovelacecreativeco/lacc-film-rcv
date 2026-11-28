@@ -79,7 +79,7 @@ def run_irv(ballots, candidate_ids, seed=0):
             if len(tied) == 1:
                 elim = tied
             else:
-                loser, note = _break_tie(tied, rounds, seed)
+                loser, note = _break_tie(tied, rounds, seed, for_win=len(tied) == len(counts))
                 elim = [loser]
                 rd["note"] = note
 
@@ -91,8 +91,10 @@ def run_irv(ballots, candidate_ids, seed=0):
     return rounds, None
 
 
-def _break_tie(tied, previous_rounds, seed):
+def _break_tie(tied, previous_rounds, seed, for_win=False):
     """Return (film_id_to_eliminate, note)."""
+    what = (f"{len(tied)}-way tie for the win" if len(tied) > 2 else "tie for the win") if for_win \
+        else "tie for last place"
     pool = list(tied)
     for back, prev in enumerate(reversed(previous_rounds)):
         prev_counts = {fid: prev["counts"].get(fid, 0) for fid in pool}
@@ -102,10 +104,10 @@ def _break_tie(tied, previous_rounds, seed):
             pool = narrowed
             if len(pool) == 1:
                 round_no = len(previous_rounds) - back
-                return pool[0], ("tie for last place, decided by who had fewer votes "
-                                 f"in round {round_no}")
+                return pool[0], (f"{what}, decided by who had more votes in round {round_no}")
     loser = _draw_lot(pool, seed)
-    return loser, "tie for last place, decided by a random draw that anyone can re-run"
+    return loser, (f"{what}, decided by a random draw. The draw is fixed by the poll, "
+                   "so counting the same ballots again gives the same result")
 
 
 def sequential_placements(ballots, film_ids, places=5, seed=0):

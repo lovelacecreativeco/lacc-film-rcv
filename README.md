@@ -15,17 +15,17 @@ Self-hosted, Docker-based. No student login required to vote.
 - **Multiple independent polls** — create a named poll for each event, on demand
 - **Step-by-step ballot wizard** — students pick their favorite, then their second, then their third... one question at a time. Clean, mobile-first, no confusion
 - **One-time ballot codes** — print a slip per student (code + QR). Each code counts once, so private windows, cleared cookies and second phones don't add votes
-- **Ballot review** — every ballot listed with time and code, a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
+- **Ballot review** — every ballot listed with time, code and phone number (#7 ×3 flags one phone sending several ballots), a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
 - **Cookie-only mode** (optional, weaker) — one vote per browser, for informal polls
-- **Film metadata with color-coded pill chips** — class, professor, semester, and genre displayed on each ballot card
-- **Multi-genre support** — comma-separated in CSV, renders as individual chips
+- **Film details on one line** — class (with its color dot), genre, professor and semester under each title; values every film shares are hidden
+- **Multi-genre support** — comma-separated in CSV
 - **CSV import** — upload your film list in one shot with a downloadable template
 - **Random film order per ballot** (default) — so no film wins by sitting first on a phone screen; switch to CSV order per poll if you want it
 - **Configurable top-N picks** — set how many picks voters make per poll (default: 5)
-- **Full IRV tabulation** — instant-runoff voting with round-by-round breakdown; one film eliminated per round, ties broken by earlier rounds, then a reproducible drawn lot, and the tie-break is shown
+- **Full IRV tabulation** — instant-runoff voting with round-by-round breakdown; one film eliminated per round, ties broken by earlier rounds, then a draw fixed by the poll (re-counting gives the same result); every tie-break is shown, and the admin is warned before revealing a place decided by one
 - **1st–5th place standings** — sequential IRV: find 1st, remove it, run again for 2nd, and so on
 - **Admin-only results** — IRV results only visible to you until you choose to reveal them
-- **Public results page** — toggle on when you're ready, designed to display on a projector at the event
+- **Public results page** and **projector view** — toggle on when you're ready; the projector view reveals places from last to first, one key press at a time
 - **Collapsible round breakdown** on the public results page — clean by default, expandable for transparency
 
 ---
@@ -49,10 +49,10 @@ The winner is the film with the broadest genuine support — not just the most f
 
 | Course | Color |
 |---|---|
-| Cinema 002 — Intro Production & Storytelling | 🟢 Green |
-| Cinema 010 — Intro to Directing | 🔵 Blue |
-| Cinema 012 — Advanced Directing | 🟣 Purple |
-| Cinema 033 — Advanced Production | 🟡 Amber/Gold |
+| Cinema 002 — Intro Production & Storytelling | Green |
+| Cinema 010 — Intro to Directing | Blue |
+| Cinema 012 — Advanced Directing | Purple |
+| Cinema 033 — Advanced Production | Amber/Gold |
 | Any other class | Neutral fallback |
 
 ---
@@ -84,10 +84,12 @@ Paste into Dockge's "Add Stack" field, then set these environment variables:
 | `DB_PASSWORD` | PostgreSQL password | `a-strong-password` |
 | `ADMIN_PASSWORD` | Password for `/admin`, 10+ characters | `a-long-admin-password` |
 | `TRUSTED_PROXIES` | Proxy hops in front of the app (optional) | `1` (default, Nginx Proxy Manager) |
-| `COOKIE_SECURE` | Send cookies over HTTPS only (optional) | `1` (default) |
+| `COOKIE_SECURE` | Send cookies over HTTPS only (optional). Leave at `1` behind HTTPS. Over plain http every form fails with "That didn't go through", so set `0` only for http testing | `1` (default) |
+| `PUBLIC_URL` | Address printed on ballot slips (optional). Set it if you manage the app by LAN IP | `https://vote.example.edu` |
+| `DISPLAY_TZ` | Time zone for admin times (optional) | `America/Los_Angeles` (default) |
+| `APP_PORT` | Host port to expose (optional) | `5000` (default) |
 
 The app **refuses to start** if `SECRET_KEY` or `ADMIN_PASSWORD` is missing or a known default.
-| `APP_PORT` | Host port to expose (optional) | `5000` (default) |
 
 ---
 
@@ -131,10 +133,23 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 
 ### Revealing results (e.g. at a screening or festival)
 
-11. Click **🎉 Reveal Results to Public** — the public results page goes live (only while the poll is closed; reopening hides it again)
+11. Wait for the 90-second late-ballot window to end, then click **Reveal Results to Public** — the public results page goes live (only while the poll is closed; reopening hides it again)
 12. On the projector, open **Projector view** (`/poll/<id>/results?show=1`). Press Space to reveal places from last to first. Students can open `/poll/<id>/results` on their phones
 
 To hide the results again, click the same button to toggle off.
+
+---
+
+## If something goes wrong on voting night
+
+| What you see | What to do |
+|---|---|
+| A student's slip says "already used" but they didn't vote | Check the Ballots panel for that code. If it's someone else's ballot, Void it and hand the student a new slip |
+| "Too many wrong codes from this phone" | That phone typed 10 wrong codes in 10 minutes. Hand the student a new slip and let them use another phone, or wait 10 minutes |
+| "Too many wrong passwords" at `/admin/login` | That browser typed 5 wrong passwords. Use another browser, or wait 10 minutes. Restarting the stack clears every lockout |
+| One phone shows `#7 ×3` in the Ballots panel | One phone sent three ballots. It may be a lent phone; ask, and Void what doesn't belong |
+| QR codes on the slip page are missing | The QR library didn't load. Check the internet connection and reload before printing |
+| Slips point at an address students can't open | Set `PUBLIC_URL`, generate fresh codes and print those |
 
 ---
 

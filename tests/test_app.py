@@ -13,8 +13,9 @@ def fresh_db():
     with app.app_context():
         db.drop_all()
         rcv.upgrade_schema()
-    for lim in (rcv.login_fail_ip, rcv.bad_code_ip):
+    for lim in (rcv.login_fail_ip, rcv.login_fail_session, rcv.bad_code_ip, rcv.bad_code_session):
         lim.hits.clear()
+    rcv.wrong_codes_seen.clear()
     yield
 
 
@@ -107,13 +108,32 @@ def test_code_is_case_and_space_insensitive():
     assert cast(pid, [ids[0]], code=messy).headers["Location"].endswith("/thanks")
 
 
-def test_wrong_codes_are_rate_limited():
+def test_wrong_codes_are_rate_limited_per_phone():
     pid, ids, codes = make_poll()
-    for _ in range(30):
-        cast(pid, [ids[0]], code="ZZZZZZ")
-    # Even a real code is refused once this network is locked out
-    r = cast(pid, [ids[0]], code=codes[0])
-    assert not r.headers["Location"].endswith("/thanks")
+    guesser = app.test_client()
+    for i in range(10):
+        cast(pid, [ids[0]], code=f"ZZZZ{i:02d}", client=guesser)
+    # the guessing phone is now refused, even with a real code
+    assert not cast(pid, [ids[0]], code=codes[0], client=guesser).headers["Location"].endswith("/thanks")
+
+
+def test_one_student_cannot_lock_out_the_room():
+    # Round 3 F1: same IP for everyone (school WiFi). 60 wrong codes from one phone,
+    # then 10 honest students on the same network must all get through.
+    pid, ids, codes = make_poll(codes=12)
+    guesser = app.test_client()
+    for i in range(60):
+        cast(pid, [ids[0]], code=f"ZZ{i:04d}", client=guesser)
+    ok = sum(cast(pid, [ids[1]], code=c).headers["Location"].endswith("/thanks") for c in codes[:10])
+    assert ok == 10
+
+
+def test_used_code_retry_does_not_count_as_guessing():
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[0]], code=codes[0])
+    for _ in range(15):
+        cast(pid, [ids[0]], code=codes[0])        # someone keeps retrying a used slip
+    assert rcv.wrong_codes_seen.get(pid, 0) == 0
 
 
 # ── Malformed rankings (judge F6) ────────────────────────────────────────────
@@ -156,6 +176,14 @@ def test_post_without_csrf_rejected():
     pid, _, _ = make_poll(open_=False)
     r = c.post(f"/admin/polls/{pid}/ballots/clear", headers={"Origin": "https://evil.example"})
     assert r.status_code == 400
+
+
+def test_student_cannot_lock_out_admin():
+    # Round 3 F2: wrong passwords from another browser on the same WiFi
+    student = app.test_client()
+    for _ in range(5):
+        student.post("/admin/login", data={"password": "nope", "csrf_token": csrf_from(student, "/admin/login")})
+    admin_client()     # asserts a successful login
 
 
 def test_login_lockout_after_five_failures():
@@ -307,3 +335,75 @@ def test_ballot_copy_never_invites_voting_for_others():
     cast(pid, [ids[0]], code=codes[0], client=phone)
     html = phone.get(f"/poll/{pid}").get_data(as_text=True)
     assert "vote for someone else" not in html.lower()
+
+
+# ── Round 3 ──────────────────────────────────────────────────────────────────
+
+def test_admin_sees_ballots_from_one_phone():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    cast(pid, [ids[0]], code=codes[0], client=phone)
+    cast(pid, [ids[0]], code=codes[1], client=phone)
+    cast(pid, [ids[1]], code=codes[2])
+    html = c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+    assert "×2" in html and "1 phone sent more than one ballot" in html
+
+
+def test_reveal_and_export_wait_for_grace():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[0]], code=codes[0])
+    c.post(f"/admin/polls/{pid}/close", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
+    c.post(f"/admin/polls/{pid}/results/toggle", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
+    with app.app_context():
+        assert not db.session.get(Poll, pid).results_visible
+    assert c.get(f"/admin/polls/{pid}/export/winners").status_code == 302
+
+
+def test_print_marks_codes_and_skips_printed_ones():
+    c = admin_client()
+    pid, ids, codes = make_poll(codes=3)
+    first = c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+    assert all(code in first for code in codes)
+    second = c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+    assert not any(code in second for code in codes)
+    assert codes[0] in c.get(f"/admin/polls/{pid}/codes/print?all=1").get_data(as_text=True)
+
+
+def test_print_uses_public_url(monkeypatch):
+    c = admin_client()
+    pid, ids, codes = make_poll(codes=1)
+    monkeypatch.setenv("PUBLIC_URL", "https://vote.example.edu")
+    html = c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+    assert "https://vote.example.edu/poll/" in html and "vote.example.edu/poll/" in html
+
+
+def test_clear_ballots_frees_their_codes():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[0]], code=codes[0])
+    with app.app_context():
+        p = db.session.get(Poll, pid); p.is_open = False; db.session.commit()
+    c.post(f"/admin/polls/{pid}/ballots/clear", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
+    with app.app_context():
+        assert BallotCode.query.filter_by(code=codes[0]).first().used_at is None
+
+
+def test_styled_404():
+    html = app.test_client().get("/poll/99999").get_data(as_text=True)
+    assert "Page not found" in html and "Cinema" in html
+
+
+def test_racing_submits_from_one_phone_both_land_on_thanks():
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    tok = csrf_from(phone, f"/poll/{pid}?code={codes[0]}")
+    data = {"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]}
+    first = phone.post(f"/poll/{pid}/vote", data=data)
+    with phone.session_transaction() as sess:      # simulate the loser's cookie overwriting the winner's
+        sess.pop("receipts", None)
+    phone.delete_cookie("rcv_device")
+    second = phone.post(f"/poll/{pid}/vote", data=data)
+    assert first.headers["Location"].endswith("/thanks") and second.headers["Location"].endswith("/thanks")
+    assert counted(pid) == 1

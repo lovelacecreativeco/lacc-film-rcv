@@ -31,7 +31,8 @@
 <body>
 <div class="toolbar">
   <button onclick="window.print()">Print {{ codes | length }} slips</button>
-  <span>{{ poll.name }} · one slip per student · each code works once</span>
+  <span>{{ poll.name }} · {% if reprint %}reprint of every unused code{% else %}new slips only{% endif %} · one per student · each code works once</span>
+  {% if public_url_warning %}<span style="color:#b00020; font-weight:700; flex-basis:100%;">{{ public_url_warning }}</span>{% endif %}
   <span id="qr-warn" style="display:none; color:#b00020; font-weight:700;">QR codes didn't load. Check your connection and reload before printing.</span>
 </div>
 
@@ -49,10 +50,10 @@
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No unused codes. Generate some on the poll page first.</p>
+<p class="empty">No new slips to print. Generate more codes on the poll page, or use "Reprint all unused" there.</p>
 {% endif %}
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
   if (window.QRCode) {
     document.querySelectorAll('.qr').forEach(el => {

@@ -135,7 +135,7 @@
     <li class="{% if films %}done{% endif %}"><span class="box">{% if films %}&#10003;{% else %}1{% endif %}</span><span class="t">Add films ({{ films | length }}) <a href="#add-films" style="color:var(--accent2);">below</a></span></li>
     {% if poll.require_code %}
     <li class="{% if code_total %}done{% endif %}"><span class="box">{% if code_total %}&#10003;{% else %}2{% endif %}</span><span class="t">Make one ballot code per voter ({{ code_total }}) <a href="#codes" style="color:var(--accent2);">below</a></span></li>
-    <li class="{% if code_total %}done{% endif %}"><span class="box">{% if code_total %}&#10003;{% else %}3{% endif %}</span><span class="t">Print the slips and hand one to each person at the door</span></li>
+    <li class="{% if printed %}done{% endif %}"><span class="box">{% if printed %}&#10003;{% else %}3{% endif %}</span><span class="t">Print the slips ({{ printed }} printed) and hand one to each person at the door</span></li>
     {% endif %}
     <li><span class="box">{{ 4 if poll.require_code else 2 }}</span><span class="t">Open the poll when the last film ends</span></li>
   </ul>
@@ -155,8 +155,11 @@
         {% if ever_opened %}Reopen Poll{% else %}Open Poll{% endif %}
       </button>
     </form>
-    {% if ballot_count > 0 %}
-    <form method="POST" action="/admin/polls/{{ poll.id }}/results/toggle">
+    {% if ballot_count > 0 and grace_left %}
+    <span class="badge badge-purple" style="align-self:center;">Still counting: late ballots for {{ grace_left }} more seconds. Reload to reveal.</span>
+    {% elif ballot_count > 0 %}
+    <form method="POST" action="/admin/polls/{{ poll.id }}/results/toggle"
+      {% if tie_places and not poll.results_visible %}onsubmit="return confirm({{ ('Place ' ~ (tie_places | join(', ')) ~ ' was decided by a tie-break. Reveal anyway?') | tojson }})"{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn {% if poll.results_visible %}btn-ghost{% else %}btn-secondary{% endif %}">
         {% if poll.results_visible %}Hide Public Results{% else %}Reveal Results to Public{% endif %}
@@ -166,6 +169,13 @@
     {% endif %}
     {% endif %}
   </div>
+
+  {% if tie_places and not poll.is_open %}
+  <div class="warn-box" style="margin-top:1rem; margin-bottom:0;">
+    Place{{ 's' if tie_places | length > 1 }} {{ tie_places | join(', ') }} {{ 'were' if tie_places | length > 1 else 'was' }} decided by a tie-break.
+    Read the note in the round breakdown below before you reveal, so you can explain it to the room.
+  </div>
+  {% endif %}
 
   {% if poll.results_visible and not poll.is_open %}
   <div style="margin-top:1rem; padding:0.75rem 1rem; background:var(--bg); border-radius:7px; border:1px solid var(--accent2);">
@@ -191,15 +201,22 @@
     <div class="stat"><div class="n">{{ code_total }}</div><div class="l">Codes made</div></div>
     <div class="stat"><div class="n">{{ code_used }}</div><div class="l">Used</div></div>
     <div class="stat"><div class="n">{{ code_total - code_used }}</div><div class="l">Unused</div></div>
+    <div class="stat"><div class="n">{{ printed }}</div><div class="l">Printed</div></div>
+    {% if wrong_codes %}<div class="stat"><div class="n" style="color:var(--error);">{{ wrong_codes }}</div><div class="l">Wrong codes tried</div></div>{% endif %}
   </div>
+  {% if public_url_warning %}<div class="warn-box">{{ public_url_warning }}</div>{% endif %}
   <div class="action-grid">
     <form method="POST" action="/admin/polls/{{ poll.id }}/codes/generate" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="number" name="count" value="{{ 40 if code_total == 0 else 10 }}" min="1" max="1000" aria-label="How many codes">
       <button class="btn btn-secondary btn-sm">Generate codes</button>
     </form>
+    {% if unprinted %}
+    <a href="/admin/polls/{{ poll.id }}/codes/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">Print {{ unprinted }} new slip{{ 's' if unprinted != 1 }} &#8599;</a>
+    {% endif %}
     {% if code_total - code_used > 0 %}
-    <a href="/admin/polls/{{ poll.id }}/codes/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">Print unused slips &#8599;</a>
+    <a href="/admin/polls/{{ poll.id }}/codes/print?all=1" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;"
+      onclick="return confirm('Reprint every unused code, including slips already handed out? Only do this if the first printout was lost.')">Reprint all unused</a>
     <form method="POST" action="/admin/polls/{{ poll.id }}/codes/unused/delete"
       onsubmit="return confirm('Delete all unused codes? Slips already handed out will stop working.')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -359,6 +376,12 @@
     Ballots per minute, oldest first. A tall red bar is a burst worth a look: compare it with how many people were in the room.
     Void a ballot to stop it counting. It stays in the list and can be restored.
   </p>
+  {% if shared_phones %}
+  <div class="warn-box">
+    {{ shared_phones }} phone{{ 's' if shared_phones > 1 }} sent more than one ballot (marked in red, e.g. <span class="mono">#7 ×3</span>).
+    That can be a student lending their phone, or one person voting with collected slips. Ask, then Void if needed.
+  </div>
+  {% endif %}
   <div class="timeline">
     {% for t in timeline %}
     <div class="tl-row"><span class="t">{{ t.minute.strftime('%-I:%M %p') }}</span>
@@ -368,13 +391,16 @@
   </div>
   <div class="table-wrap">
   <table class="ballot-table">
-    <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Picks</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Phone</th><th>Picks</th><th></th></tr></thead>
     <tbody>
     {% for b in ballot_rows %}
     <tr class="{% if b.voided %}voided{% endif %}">
       <td class="mono">{{ b.id }}</td>
       <td class="mono">{{ b.at.strftime('%-I:%M:%S %p') }}</td>
       <td class="mono">{{ b.code or '—' }}</td>
+      <td class="mono" {% if b.phone_count > 1 %}style="color:var(--error); font-weight:700;" title="{{ b.phone_count }} ballots came from this phone"{% endif %}>
+        {% if b.phone %}#{{ b.phone }}{% if b.phone_count > 1 %} ×{{ b.phone_count }}{% endif %}{% else %}—{% endif %}
+      </td>
       <td>{{ b.picks | join(' › ') }}</td>
       <td>
         <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/{{ b.id }}/void">
@@ -536,7 +562,7 @@
   </p>
   <div class="action-grid">
     <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/clear"
-      onsubmit="return confirm('Delete ALL {{ ballot_count }} ballot(s)?')">
+      onsubmit="return confirm('Delete ALL {{ ballot_count }} ballot(s)? Their slips will work again, so students can re-vote.')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger btn-sm">Clear All Ballots</button>
     </form>

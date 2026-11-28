@@ -41,7 +41,7 @@ def test_two_way_tie_is_reproducible_and_explained():
     r1, w1 = run_irv([[A], [B]], [A, B], seed=3)
     r2, w2 = run_irv([[B], [A]], [B, A], seed=3)
     assert w1 == w2
-    assert "random draw" in r1[0]["note"]
+    assert "random draw" in r1[0]["note"] and "for the win" in r1[0]["note"]
 
 
 def test_lot_not_always_lowest_id():
@@ -84,3 +84,11 @@ def test_validate_ranking():
     assert validate_ranking([1, 2], ok, 3) == [1, 2]
     for bad in ([], [2, 2], [1, 2, 3, 4], ["1"], [1.9], [True], [9], None, {}, "1"):
         assert validate_ranking(bad, ok, 3) is None, bad
+
+
+def test_final_two_tie_is_called_a_tie_for_the_win():
+    # Round 3 F5: 2-2 between the last two films must not read "tie for last place"
+    ballots = [[A], [A], [B], [B], [C]]     # C out first, then A 2 - B 2
+    rounds, w = run_irv(ballots, [A, B, C])
+    final_notes = [r["note"] for r in rounds if r["note"]]
+    assert final_notes and "for the win" in final_notes[-1] and "last place" not in final_notes[-1]

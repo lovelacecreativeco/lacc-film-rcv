@@ -57,7 +57,7 @@
     user-select: none;
   }
 
-  .film-option:hover  { border-color: var(--accent2); background: #1c1c2a; }
+  @media (hover: hover) { .film-option:hover { border-color: var(--accent2); background: #1c1c2a; } }
   .film-option:active { background: #22223a; }
 
   .film-option .pick-icon {
@@ -69,7 +69,7 @@
     margin-top: 0.05rem;
   }
 
-  .film-option:hover .pick-icon { border-color: var(--accent2); color: var(--accent2); }
+  @media (hover: hover) { .film-option:hover .pick-icon { border-color: var(--accent2); color: var(--accent2); } }
 
   .film-option .film-body { flex: 1; min-width: 0; }
   .film-option .film-title { font-weight: 700; font-size: 1rem; line-height: 1.3; }
@@ -142,7 +142,7 @@
     background: none; border: none; cursor: pointer;
     font-family: inherit; padding: 0.2rem 0.4rem; border-radius: 4px;
   }
-  .review-edit:hover { background: #2a1e4a; }
+  @media (hover: hover) { .review-edit:hover { background: #2a1e4a; } }
 
   .film-meta { font-size: 0.76rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.45; }
   .film-meta .dot { display:inline-block; width:0.55rem; height:0.55rem; border-radius:50%; margin-right:0.3rem; vertical-align:0; }
