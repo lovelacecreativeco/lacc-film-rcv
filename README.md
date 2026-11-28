@@ -150,7 +150,7 @@ The Final Frame,Sam Lee,"Horror, Sci-Fi",Cinema 012,Prof. Patel,Spring 2026
 Festival Entry,Casey Brown,Comedy,Cinema 010,Prof. Nguyen,Spring 2024
 ```
 
-Only `title` is required. All other columns are optional and appear as pill chips on the ballot. Multiple genres can be comma-separated. Films appear in a random order on each ballot unless you switch the poll to upload order.
+Only `title` is required. All other columns are optional and appear as a short line under each film on the ballot (values shared by every film are hidden). Multiple genres can be comma-separated. Films appear in a random order on each ballot unless you switch the poll to upload order.
 
 ---
 
