@@ -20,13 +20,17 @@
 {% block content %}
 <nav class="admin-nav">
   <span class="nav-title">&#9881; Admin</span>
-  <a href="/admin/logout" class="btn btn-ghost btn-sm">Logout</a>
+  <form method="POST" action="/admin/logout" style="display:inline;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-ghost btn-sm">Logout</button>
+  </form>
 </nav>
 
 <!-- Create Poll -->
 <div class="card">
   <div class="section-label">Create New Poll</div>
   <form method="POST" action="/admin/polls/create">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row">
       <div class="form-group" style="flex:2;">
         <label for="name">Poll Name *</label>
@@ -38,6 +42,10 @@
         <input type="number" name="top_n" id="top_n" value="5" min="1" max="20">
       </div>
     </div>
+    <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
+      <input type="checkbox" name="require_code" value="1" checked style="width:auto;">
+      Require a one-time ballot code (recommended: stops repeat voting from private windows)
+    </label>
     <div class="form-group" style="margin-bottom:0.75rem;">
       <label for="description">Description (optional)</label>
       <textarea name="description" id="description"

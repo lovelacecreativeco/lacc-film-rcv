@@ -68,6 +68,26 @@
 
   .danger-zone { border-color: #4a1e1e; }
   .rename-form input { margin-bottom: 0.5rem; }
+  /* Codes + ballots */
+  .stat-row { display:flex; gap:1.25rem; flex-wrap:wrap; margin-bottom:1rem; }
+  .stat { min-width:6rem; }
+  .stat .n { font-size:1.5rem; font-weight:800; color:var(--text); line-height:1.1; }
+  .stat .l { font-size:0.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.07em; font-weight:700; }
+  .inline-form { display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; }
+  .inline-form input[type=number] { width:6rem; }
+  .warn-box { padding:0.75rem 1rem; border-radius:7px; border:1px solid #6a4a1e; background:#2a1e0e; color:#f0c890; font-size:0.83rem; line-height:1.5; margin-bottom:1rem; }
+  .timeline { display:flex; flex-direction:column; gap:3px; margin-bottom:1rem; max-height:220px; overflow-y:auto; }
+  .tl-row { display:flex; align-items:center; gap:0.5rem; font-size:0.72rem; color:var(--muted); }
+  .tl-row .t { width:4.6rem; flex-shrink:0; font-variant-numeric:tabular-nums; }
+  .tl-row .b { height:0.7rem; background:var(--accent2); border-radius:2px; min-width:2px; }
+  .tl-row .b.hot { background:var(--error); }
+  .ballot-table { width:100%; border-collapse:collapse; font-size:0.8rem; }
+  .ballot-table th { text-align:left; font-size:0.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em; padding:0.4rem 0.5rem; border-bottom:1px solid var(--border); }
+  .ballot-table td { padding:0.45rem 0.5rem; border-bottom:1px solid var(--border); vertical-align:top; }
+  .ballot-table tr.voided td { opacity:0.45; text-decoration:line-through; }
+  .ballot-table tr.voided td:last-child { text-decoration:none; opacity:1; }
+  .ballot-table .mono { font-family: ui-monospace, Menlo, monospace; font-size:0.78rem; white-space:nowrap; }
+  .table-wrap { overflow-x:auto; max-height:480px; overflow-y:auto; }
 </style>
 {% endblock %}
 
@@ -80,7 +100,10 @@
     {{ poll.name }}
   </span>
   <a href="/poll/{{ poll.id }}" target="_blank" class="btn btn-ghost btn-sm">View Ballot &#8599;</a>
-  <a href="/admin/logout" class="btn btn-ghost btn-sm">Logout</a>
+  <form method="POST" action="/admin/logout" style="display:inline;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-ghost btn-sm">Logout</button>
+  </form>
 </nav>
 
 <!-- Status + Controls -->
@@ -91,6 +114,8 @@
       {% if poll.is_open %}&#128994; OPEN{% else %}&#128308; CLOSED{% endif %}
     </span>
     <span class="badge badge-purple">{{ ballot_count }} ballot{{ 's' if ballot_count != 1 }}</span>
+    {% if voided_count %}<span class="badge badge-closed">{{ voided_count }} voided</span>{% endif %}
+    <span class="badge {% if poll.require_code %}badge-open{% else %}badge-closed{% endif %}">{% if poll.require_code %}&#128273; Codes required{% else %}&#9888; No codes{% endif %}</span>
     <span class="badge badge-purple">{{ films | length }} film{{ 's' if films | length != 1 }}</span>
     <span style="font-size:0.78rem; color:var(--muted);">
       /poll/{{ poll.id }} &mdash; share this URL with voters
@@ -100,13 +125,16 @@
   <div class="action-grid">
     {% if poll.is_open %}
     <form method="POST" action="/admin/polls/{{ poll.id }}/close">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger">Close Poll</button>
     </form>
     {% else %}
     <form method="POST" action="/admin/polls/{{ poll.id }}/open">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-primary">Open Poll</button>
     </form>
     <form method="POST" action="/admin/polls/{{ poll.id }}/results/toggle">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn {% if poll.results_visible %}btn-ghost{% else %}btn-secondary{% endif %}">
         {% if poll.results_visible %}&#128065; Hide Public Results{% else %}&#127880; Reveal Results to Public{% endif %}
       </button>
@@ -127,6 +155,50 @@
     <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--accent2); margin-bottom:0.3rem;">Public Results URL</div>
     <code style="font-size:0.85rem; color:var(--text); user-select:all;">/poll/{{ poll.id }}/results</code>
   </div>
+  {% endif %}
+</div>
+
+<!-- Ballot codes -->
+<div class="card" id="codes">
+  <div class="section-label">Ballot Codes</div>
+  {% if poll.require_code %}
+  <p style="font-size:0.83rem; color:var(--muted); margin-bottom:1rem; line-height:1.55;">
+    Every voter needs a one-time code. Hand out one slip per student at the door. Each code works once,
+    so a private window or a second phone gets nothing without a new slip.
+  </p>
+  <div class="stat-row">
+    <div class="stat"><div class="n">{{ code_total }}</div><div class="l">Codes made</div></div>
+    <div class="stat"><div class="n">{{ code_used }}</div><div class="l">Used</div></div>
+    <div class="stat"><div class="n">{{ code_total - code_used }}</div><div class="l">Unused</div></div>
+  </div>
+  <div class="action-grid">
+    <form method="POST" action="/admin/polls/{{ poll.id }}/codes/generate" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="number" name="count" value="{{ 40 if code_total == 0 else 10 }}" min="1" max="1000" aria-label="How many codes">
+      <button class="btn btn-secondary btn-sm">Generate codes</button>
+    </form>
+    {% if code_total - code_used > 0 %}
+    <a href="/admin/polls/{{ poll.id }}/codes/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">&#128424; Print unused slips &#8599;</a>
+    <form method="POST" action="/admin/polls/{{ poll.id }}/codes/unused/delete"
+      onsubmit="return confirm('Delete all unused codes? Slips already handed out will stop working.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-ghost btn-sm">Delete unused codes</button>
+    </form>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="warn-box">
+    &#9888; Codes are off. Anyone with the link can vote once <em>per browser</em>.
+    A private window, a cleared cookie or a second phone counts as a new voter.
+  </div>
+  {% endif %}
+  {% if not poll.is_open %}
+  <form method="POST" action="/admin/polls/{{ poll.id }}/codes/require" style="margin-top:0.85rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-ghost btn-sm">{% if poll.require_code %}Turn codes off{% else %}Require ballot codes{% endif %}</button>
+  </form>
+  {% else %}
+  <p style="font-size:0.75rem; color:var(--muted); margin-top:0.85rem;">Close the poll to change whether codes are required.</p>
   {% endif %}
 </div>
 
@@ -206,22 +278,23 @@
         {% elif round.eliminated %}Eliminated: {{ round.eliminated | join(", ") }}
         {% else %}Tally{% endif %}
       </div>
+{% if round.note %}<div style="font-size:0.75rem; color:var(--muted); margin:0.15rem 0 0.4rem;">&#9878; {{ round.note | capitalize }}</div>{% endif %}
 
       {% set total = round.total if round.total > 0 else 1 %}
-      {% for title, count in round.counts.items() | sort(attribute='1', reverse=true) %}
-      {% set pct = (count / total * 100) | round(1) %}
+      {% for row in round.rows %}
+      {% set pct = (row.count / total * 100) | round(1) %}
       <div class="bar-row">
         <div class="bar-label">
-          {{ title }}
-          {% if round.eliminated and title in round.eliminated %}<span class="elim-tag">OUT</span>{% endif %}
+          {{ row.title }}
+          {% if row.out %}<span class="elim-tag">OUT</span>{% endif %}
         </div>
         <div class="bar-track">
           <div class="bar-fill
-            {% if round.winner and title == round.winner %}winner-bar
-            {% elif round.eliminated and title in round.eliminated %}elim-bar{% endif %}"
+            {% if row.win %}winner-bar
+            {% elif row.out %}elim-bar{% endif %}"
             style="width:{{ pct }}%;">{% if pct > 8 %}{{ pct }}%{% endif %}</div>
         </div>
-        <div class="bar-count">{{ count }}</div>
+        <div class="bar-count">{{ row.count }}</div>
       </div>
       {% endfor %}
 
@@ -249,10 +322,53 @@
 </div>
 {% endif %}
 
+<!-- Ballots -->
+<div class="card" id="ballots">
+  <div class="section-label">Ballots ({{ ballot_count }} counted{% if voided_count %}, {{ voided_count }} voided{% endif %})</div>
+  {% if ballot_rows %}
+  <p style="font-size:0.8rem; color:var(--muted); margin-bottom:0.75rem; line-height:1.5;">
+    Ballots per minute, oldest first. A tall red bar is a burst worth a look: compare it with how many people were in the room.
+    Void a ballot to stop it counting. It stays in the list and can be restored.
+  </p>
+  <div class="timeline">
+    {% for t in timeline %}
+    <div class="tl-row"><span class="t">{{ t.minute.strftime('%-I:%M %p') }}</span>
+      <span class="b {% if peak >= 8 and t.count >= peak * 0.8 %}hot{% endif %}" style="width:{{ t.pct * 0.8 }}%;"></span>
+      <span>{{ t.count }}</span></div>
+    {% endfor %}
+  </div>
+  <div class="table-wrap">
+  <table class="ballot-table">
+    <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Picks</th><th></th></tr></thead>
+    <tbody>
+    {% for b in ballot_rows %}
+    <tr class="{% if b.voided %}voided{% endif %}">
+      <td class="mono">{{ b.id }}</td>
+      <td class="mono">{{ b.at.strftime('%-I:%M:%S %p') }}</td>
+      <td class="mono">{{ b.code or '—' }}</td>
+      <td>{{ b.picks | join(' › ') }}</td>
+      <td>
+        <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/{{ b.id }}/void">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-ghost btn-sm">{% if b.voided %}Restore{% else %}Void{% endif %}</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <a href="/admin/polls/{{ poll.id }}/ballots/export" class="btn btn-ghost btn-sm" style="margin-top:0.75rem;">&#11015; Export all ballots CSV</a>
+  {% else %}
+  <p style="font-size:0.83rem; color:var(--muted);">No ballots yet.</p>
+  {% endif %}
+</div>
+
 <!-- Add Film Manually -->
 <div class="card">
   <div class="section-label">Add Film Manually</div>
   <form method="POST" action="/admin/polls/{{ poll.id }}/films/add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row">
       <div class="form-group" style="flex:2;">
         <label>Film Title *</label>
@@ -298,6 +414,7 @@
   </p>
   <form method="POST" action="/admin/polls/{{ poll.id }}/films/upload"
     enctype="multipart/form-data" id="csv-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="upload-zone" id="upload-zone">
       <div class="icon">&#128196;</div>
       <p>Click to choose a .csv file, or drag one here</p>
@@ -345,7 +462,8 @@
         {% endif %}
       </div>
       <form method="POST" action="/admin/polls/{{ poll.id }}/films/{{ film.id }}/delete"
-        onsubmit="return confirm('Remove &quot;{{ film.title }}&quot;?')">
+        onsubmit='return confirm({{ ("Remove \"" ~ film.title ~ "\"?") | tojson }})'>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-danger btn-sm">Remove</button>
       </form>
     </div>
@@ -359,6 +477,7 @@
 <div class="card">
   <div class="section-label">Edit Poll Details</div>
   <form method="POST" action="/admin/polls/{{ poll.id }}/rename" class="rename-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-group" style="margin-bottom:0.6rem;">
       <label>Poll Name</label>
       <input type="text" name="name" value="{{ poll.name }}" required>
@@ -384,19 +503,22 @@
 <div class="card danger-zone">
   <div class="section-label">Danger Zone</div>
   <p style="color:var(--muted); font-size:0.83rem; margin-bottom:1rem;">
-    These actions are permanent and cannot be undone.
+    These actions are permanent and cannot be undone. To remove a few bad ballots, use Void in the ballot list instead.
   </p>
   <div class="action-grid">
     <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/clear"
       onsubmit="return confirm('Delete ALL {{ ballot_count }} ballot(s)?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger btn-sm">Clear All Ballots</button>
     </form>
     <form method="POST" action="/admin/polls/{{ poll.id }}/films/clear"
       onsubmit="return confirm('Remove ALL films from this poll?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger btn-sm">Clear All Films</button>
     </form>
     <form method="POST" action="/admin/polls/{{ poll.id }}/delete"
       onsubmit="return confirm('Permanently delete this entire poll, including all films and ballots?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger btn-sm">Delete Entire Poll</button>
     </form>
   </div>

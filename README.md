@@ -14,14 +14,16 @@ Self-hosted, Docker-based. No student login required to vote.
 
 - **Multiple independent polls** — create a named poll for each event, on demand
 - **Step-by-step ballot wizard** — students pick their favorite, then their second, then their third... one question at a time. Clean, mobile-first, no confusion
-- **Cookie-based deduplication** — one vote per browser, no IP tracking (school WiFi friendly)
+- **One-time ballot codes** — print a slip per student (code + QR). Each code counts once, so private windows, cleared cookies and second phones don't add votes
+- **Ballot review** — every ballot listed with time and code, a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
+- **Cookie-only mode** (optional, weaker) — one vote per browser, for informal polls
 - **Film metadata with color-coded pill chips** — class, professor, semester, and genre displayed on each ballot card
 - **Multi-genre support** — comma-separated in CSV, renders as individual chips
 - **CSV import** — upload your film list in one shot with a downloadable template
 - **Upload order preserved** — films appear on the ballot in the order they were in the CSV
 - **Configurable top-N picks** — set how many picks voters make per poll (default: 5)
-- **Full IRV tabulation** — instant-runoff voting with round-by-round breakdown
-- **1st–5th place standings** — derived from elimination order, shown with medal rankings
+- **Full IRV tabulation** — instant-runoff voting with round-by-round breakdown; one film eliminated per round, ties broken by earlier rounds, then a reproducible drawn lot, and the tie-break is shown
+- **1st–5th place standings** — sequential IRV: find 1st, remove it, run again for 2nd, and so on
 - **Admin-only results** — IRV results only visible to you until you choose to reveal them
 - **Public results page** — toggle on when you're ready, designed to display on a projector at the event
 - **Collapsible round breakdown** on the public results page — clean by default, expandable for transparency
@@ -80,7 +82,11 @@ Paste into Dockge's "Add Stack" field, then set these environment variables:
 |---|---|---|
 | `SECRET_KEY` | Random secret for Flask sessions | `python3 -c "import secrets; print(secrets.token_hex(32))"` |
 | `DB_PASSWORD` | PostgreSQL password | `a-strong-password` |
-| `ADMIN_PASSWORD` | Password for `/admin` | `your-admin-password` |
+| `ADMIN_PASSWORD` | Password for `/admin`, 10+ characters | `a-long-admin-password` |
+| `TRUSTED_PROXIES` | Proxy hops in front of the app (optional) | `1` (default, Nginx Proxy Manager) |
+| `COOKIE_SECURE` | Send cookies over HTTPS only (optional) | `1` (default) |
+
+The app **refuses to start** if `SECRET_KEY` or `ADMIN_PASSWORD` is missing or a known default.
 | `APP_PORT` | Host port to expose (optional) | `5000` (default) |
 
 ---
@@ -101,7 +107,7 @@ App available at `http://localhost:5000`.
 
 ## Nginx Proxy Manager
 
-Add a proxy host pointing to port `5000` (or your `APP_PORT`). NPM passes `X-Forwarded-For` by default — no extra configuration needed.
+Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. The app reads one `X-Forwarded-For` hop (`TRUSTED_PROXIES=1`) for the login and wrong-code limits. If the app is exposed with no proxy, set `TRUSTED_PROXIES=0`.
 
 ---
 
@@ -110,21 +116,23 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`). NPM passes `X-For
 ### Setting up a poll
 
 1. Go to `/admin` and log in
-2. Click **Create Poll** — give it a name (e.g. `Spring 2026 Film Festival`) and set the top-N picks (default 5)
-3. Download the CSV template and fill in your film list
-4. Upload the CSV — films appear instantly with all their metadata chips
-5. Click **Open Poll** and share the URL with students: `/poll/3`
+2. Click **Create Poll**. Give it a name, set the top-N picks (default 5) and leave **Require a one-time ballot code** ticked
+3. Download the CSV template, fill in your film list and upload it
+4. Under **Ballot Codes**, generate one code per expected voter plus ~15% spare, then **Print unused slips** (QR + code, 3 per row)
+5. Click **Open Poll**
 
 ### On voting night
 
-6. Students visit the URL and are walked through the wizard step by step — picking their favorite, then second favorite, etc.
-7. When everyone has voted, click **Close Poll**
-8. IRV results appear immediately on your admin page — winner, 1st–5th place standings, round-by-round breakdown
+6. Hand **one slip per person** at the door, as they come in. Never leave the stack on a table, and never post the codes in a chat
+7. Students scan the QR (or open the URL and type the code) and pick their favorite, then second favorite, etc.
+8. Vote in the room, in a short window (for example 5 minutes after the last film), then click **Close Poll**
+9. Before revealing, check the **Ballots** panel: does the count match the slips handed out and the people in the room? Any burst in the per-minute strip? **Void** what doesn't belong. Voided ballots stay listed and can be restored
+10. Results appear on your admin page — winner, 1st–5th place standings, round-by-round breakdown, and any tie-break explained
 
 ### Revealing results (e.g. at a screening or festival)
 
-9. Click **🎉 Reveal Results to Public** — the public results page goes live
-10. Share or project `/poll/3/results` — students see the winner, standings, and can optionally expand the full round-by-round math
+11. Click **🎉 Reveal Results to Public** — the public results page goes live (only while the poll is closed; reopening hides it again)
+12. Share or project `/poll/3/results`
 
 To hide the results again, click the same button to toggle off.
 
@@ -148,7 +156,9 @@ Only `title` is required. All other columns are optional and appear as pill chip
 
 ## Database Migrations
 
-If upgrading from an earlier version, run these against your existing database as needed:
+The app adds the columns for ballot codes and voiding by itself on start (`upgrade_schema()` in `app.py`). Polls from before the upgrade keep cookie-only voting until you turn codes on.
+
+For databases older than v3, run these as needed:
 
 ```sql
 -- Rename director to student (v2 to v3)
@@ -179,12 +189,33 @@ docker exec -it rcv-film-db-1 psql -U rcv -d rcvdb -c "ALTER TABLE ..."
 
 ---
 
+## Local Development
+
+No Postgres needed:
+
+```bash
+cd app
+pip install -r requirements.txt -r ../requirements-dev.txt
+DATABASE_URL=sqlite:///rcv.db SECRET_KEY=local-dev-secret-key-xyz ADMIN_PASSWORD=local-admin-pw \
+  COOKIE_SECURE=0 TRUSTED_PROXIES=0 python app.py
+```
+
+Tests (also run in CI before every image push):
+
+```bash
+python -m pytest -q tests
+```
+
+---
+
 ## Updating
 
 GitHub Actions automatically rebuilds the Docker image on every push to `main`. To deploy an update:
 
-1. Push changes to `main`
+1. Push changes to `main`. Tests run first; the image is only pushed when they pass
 2. In Dockge, click **Pull & Restart** on the stack
+
+Each image is also tagged `sha-<commit>`. To pin a known-good build, set `GHCR_IMAGE` to that tag.
 
 The `pgdata` volume persists across restarts — no data is lost.
 
@@ -208,21 +239,12 @@ To clear just the ballots for a specific poll without losing films, use **Clear 
 | URL | Who | Description |
 |---|---|---|
 | `/` | Everyone | Lists all open polls, or redirects if only one is open |
-| `/poll/<id>` | Everyone | Ballot for a specific poll |
-| `/poll/<id>/results` | Everyone (when toggled on) | Public results page for projector display |
+| `/poll/<id>` | Everyone | Ballot for a specific poll (asks for a code when codes are on) |
+| `/poll/<id>?code=ABC123` | Everyone | Ballot with the code filled in (what the QR on each slip opens) |
+| `/poll/<id>/results` | Everyone (when closed and toggled on) | Public results page for projector display |
 | `/admin` | Admin | List of all polls |
-| `/admin/polls/<id>` | Admin | Manage a poll, view IRV results |
-
----
-
-## Local Development
-
-```bash
-cd app
-pip install -r requirements.txt
-# Set env vars, point DATABASE_URL at a local postgres instance
-python app.py
-```
+| `/admin/polls/<id>` | Admin | Manage a poll, codes, ballots (void/restore), IRV results |
+| `/admin/polls/<id>/codes/print` | Admin | Printable ballot slips with QR codes |
 
 ---
 

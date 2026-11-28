@@ -4,11 +4,14 @@
 # Required environment variables (set in Dockge's env editor):
 #   SECRET_KEY      — random string, generate with: python3 -c "import secrets; print(secrets.token_hex(32))"
 #   DB_PASSWORD     — postgres password
-#   ADMIN_PASSWORD  — password for /admin
+#   ADMIN_PASSWORD  — password for /admin (10+ characters)
+#   The app refuses to start if SECRET_KEY or ADMIN_PASSWORD is missing or a known default.
 #
 # Optional:
 #   APP_PORT        — host port (default 5000)
-#   GHCR_IMAGE      — override image tag (default ghcr.io/lovelacecreativeco/lacc-film-rcv:latest)
+#   GHCR_IMAGE      — pin an image, e.g. ghcr.io/lovelacecreativeco/lacc-film-rcv:sha-a1b2c3d
+#   TRUSTED_PROXIES — proxy hops in front of the app (default 1, for Nginx Proxy Manager; 0 if exposed directly)
+#   COOKIE_SECURE   — 1 (default) when served over HTTPS; 0 only for plain-http testing
 
 services:
 
@@ -18,7 +21,7 @@ services:
     environment:
       POSTGRES_DB:       rcvdb
       POSTGRES_USER:     rcv
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-rcvpass}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -34,9 +37,11 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL:   postgresql://rcv:${DB_PASSWORD:-rcvpass}@db:5432/rcvdb
-      SECRET_KEY:     ${SECRET_KEY:-change-me-in-prod}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      DATABASE_URL:   postgresql://rcv:${DB_PASSWORD:?set DB_PASSWORD}@db:5432/rcvdb
+      SECRET_KEY:     ${SECRET_KEY:?set SECRET_KEY}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-1}
+      COOKIE_SECURE:  ${COOKIE_SECURE:-1}
     ports:
       - "${APP_PORT:-5000}:5000"
 

@@ -1,25 +1,85 @@
 import os
+import re
 import csv
+import hmac
 import json
+import time
 import uuid
 import io
+import secrets
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from functools import wraps
+
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    session, flash, make_response
+    session, flash, make_response, abort
 )
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from tally import sequential_placements, validate_ranking
+
+
+# ── Config ────────────────────────────────────────────────────────────────────
+# The app refuses to start with a missing or publicly known secret. A forgotten
+# env var must never mean "admin123" or a session key anyone can forge.
+
+KNOWN_DEFAULT_SECRETS   = {"", "change-me-in-production", "change-me-in-prod",
+                           "change-me-to-something-random", "dev", "secret"}
+KNOWN_DEFAULT_PASSWORDS = {"", "admin", "admin123", "password",
+                           "your-admin-password-here"}
+
+SECRET_KEY     = os.environ.get("SECRET_KEY", "")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+ALLOW_INSECURE = os.environ.get("ALLOW_INSECURE_DEFAULTS") == "1"   # local dev / tests only
+
+if not ALLOW_INSECURE:
+    if SECRET_KEY in KNOWN_DEFAULT_SECRETS or len(SECRET_KEY) < 16:
+        raise RuntimeError("SECRET_KEY is missing, too short or a known default. "
+                           "Generate one: python3 -c \"import secrets; print(secrets.token_hex(32))\"")
+    if ADMIN_PASSWORD in KNOWN_DEFAULT_PASSWORDS or len(ADMIN_PASSWORD) < 10:
+        raise RuntimeError("ADMIN_PASSWORD is missing, shorter than 10 characters or a known default.")
+
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "1") == "1"   # set 0 only for plain-http local dev
 
 app = Flask(__name__)
-app.secret_key   = os.environ.get("SECRET_KEY", "change-me-in-production")
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
-    "DATABASE_URL", "postgresql://rcv:rcvpass@db:5432/rcvdb"
+app.secret_key = SECRET_KEY or "insecure-local-dev-key"
+app.config.update(
+    SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "postgresql://rcv:rcvpass@db:5432/rcvdb"),
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=COOKIE_SECURE,
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
 )
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+# Behind Nginx Proxy Manager (one proxy hop). Set TRUSTED_PROXIES=0 if the app
+# is exposed directly, otherwise clients could fake their IP.
+_proxies = int(os.environ.get("TRUSTED_PROXIES", "1"))
+if _proxies > 0:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxies, x_proto=_proxies, x_host=_proxies)
 
 COOKIE_PREFIX  = "rcv_voter_"          # + poll_id  =>  rcv_voter_3
 COOKIE_MAX_AGE = int(os.environ.get("COOKIE_MAX_AGE_DAYS", 365)) * 86400
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
+
+# Ballot codes: no 0/O, 1/I/L, so they read cleanly off a paper slip.
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+CODE_LENGTH   = 6
+MAX_CODES_PER_BATCH = 1000
+
+# Times are stored in UTC and shown to the admin in local time.
+try:
+    DISPLAY_TZ = ZoneInfo(os.environ.get("DISPLAY_TZ", "America/Los_Angeles"))
+except Exception:
+    DISPLAY_TZ = timezone.utc
+
+
+def local_time(dt):
+    return dt.replace(tzinfo=timezone.utc).astimezone(DISPLAY_TZ)
 
 db = SQLAlchemy(app)
 
@@ -60,10 +120,12 @@ class Poll(db.Model):
     description     = db.Column(db.Text, default="")
     is_open         = db.Column(db.Boolean, default=False)
     results_visible = db.Column(db.Boolean, default=False)
+    require_code    = db.Column(db.Boolean, default=True, nullable=False)
     top_n           = db.Column(db.Integer, default=5)
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
-    films           = db.relationship("Film",   backref="poll", lazy=True, cascade="all, delete-orphan")
-    ballots         = db.relationship("Ballot", backref="poll", lazy=True, cascade="all, delete-orphan")
+    films           = db.relationship("Film",       backref="poll", lazy=True, cascade="all, delete-orphan")
+    ballots         = db.relationship("Ballot",     backref="poll", lazy=True, cascade="all, delete-orphan")
+    codes           = db.relationship("BallotCode", backref="poll", lazy=True, cascade="all, delete-orphan")
 
 
 class Film(db.Model):
@@ -79,142 +141,178 @@ class Film(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
+class BallotCode(db.Model):
+    """A one-time code handed to one student at the door. Redeemable once."""
+    id         = db.Column(db.Integer, primary_key=True)
+    poll_id    = db.Column(db.Integer, db.ForeignKey("poll.id"), nullable=False)
+    code       = db.Column(db.String(16), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    used_at    = db.Column(db.DateTime, nullable=True)
+    __table_args__ = (db.UniqueConstraint("poll_id", "code"),)
+
+
 class Ballot(db.Model):
     id           = db.Column(db.Integer, primary_key=True)
     poll_id      = db.Column(db.Integer, db.ForeignKey("poll.id"), nullable=False)
     voter_token  = db.Column(db.String(64), nullable=False)
     ranking      = db.Column(db.Text, nullable=False)   # JSON list of film IDs
     submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
+    code_id      = db.Column(db.Integer, db.ForeignKey("ballot_code.id"), nullable=True)
+    voided       = db.Column(db.Boolean, default=False, nullable=False)
+    voided_at    = db.Column(db.DateTime, nullable=True)
+    code         = db.relationship("BallotCode")
     __table_args__ = (db.UniqueConstraint("poll_id", "voter_token"),)
 
 
-# ── IRV ───────────────────────────────────────────────────────────────────────
+# ── Schema upgrade ────────────────────────────────────────────────────────────
+# db.create_all() adds new tables but never new columns. These ALTERs bring an
+# existing database (last semester's) up to date on start, once, idempotently.
 
-def run_irv(ballots, film_map):
-    if not ballots or not film_map:
-        return [], None
+_COLUMN_UPGRADES = [
+    # existing polls keep the old cookie-only behaviour until the admin turns codes on
+    ("poll",   "require_code", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("ballot", "code_id",      "INTEGER"),
+    ("ballot", "voided",       "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("ballot", "voided_at",    "TIMESTAMP"),
+]
 
-    candidates = set(film_map.keys())
-    eliminated = set()
-    rounds     = []
-    winner     = None
 
-    while True:
-        counts    = {c: 0 for c in candidates - eliminated}
-        exhausted = 0
+def upgrade_schema():
+    db.create_all()
+    insp = inspect(db.engine)
+    for table, column, ddl in _COLUMN_UPGRADES:
+        if column in {c["name"] for c in insp.get_columns(table)}:
+            continue
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+        except Exception:
+            # Another gunicorn worker added it first.
+            insp = inspect(db.engine)
+            if column not in {c["name"] for c in insp.get_columns(table)}:
+                raise
 
-        for ballot in ballots:
-            top = next(
-                (fid for fid in ballot if fid in candidates and fid not in eliminated),
-                None,
-            )
-            if top is not None:
-                counts[top] += 1
-            else:
-                exhausted += 1
 
-        total = sum(counts.values())
-        rd = {
-            "counts":     {film_map[fid]: cnt for fid, cnt in counts.items()},
-            "exhausted":  exhausted,
-            "total":      total,
-            "eliminated": None,
-            "winner":     None,
+# ── Security helpers ──────────────────────────────────────────────────────────
+
+def csrf_token():
+    tok = session.get("_csrf")
+    if not tok:
+        tok = session["_csrf"] = secrets.token_urlsafe(32)
+    return tok
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+@app.before_request
+def check_csrf():
+    if request.method != "POST":
+        return
+    sent = request.form.get("csrf_token", "")
+    if not sent or not hmac.compare_digest(sent, session.get("_csrf", "")):
+        abort(400, "This form expired. Go back, reload the page and try again.")
+
+
+class RateLimiter:
+    """Small in-process sliding window. Per gunicorn worker, which is enough here."""
+    def __init__(self, limit, window_s):
+        self.limit, self.window = limit, window_s
+        self.hits = defaultdict(deque)
+
+    def blocked(self, key):
+        q, now = self.hits[key], time.monotonic()
+        while q and now - q[0] > self.window:
+            q.popleft()
+        return len(q) >= self.limit
+
+    def hit(self, key):
+        self.hits[key].append(time.monotonic())
+
+
+login_fail_ip     = RateLimiter(5, 600)     # 5 wrong passwords per IP per 10 min
+login_fail_global = RateLimiter(50, 600)    # and 50 overall, in case IPs are faked
+bad_code_ip       = RateLimiter(30, 600)    # wrong ballot codes per IP (school WiFi is one IP)
+
+
+def client_ip():
+    return request.remote_addr or "?"
+
+
+def normalize_code(raw):
+    return re.sub(r"[^A-Z0-9]", "", (raw or "").upper())[:16]
+
+
+def new_codes(poll_id, count):
+    existing = {c for (c,) in db.session.query(BallotCode.code).filter_by(poll_id=poll_id)}
+    made = []
+    while len(made) < count:
+        c = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+        if c in existing:
+            continue
+        existing.add(c)
+        made.append(BallotCode(poll_id=poll_id, code=c))
+    db.session.add_all(made)
+    return made
+
+
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def voter_cookie(poll_id):
+    tok = request.cookies.get(cookie_name(poll_id), "")
+    return tok if _UUID_RE.match(tok) else None
+
+
+# ── Tally helpers ─────────────────────────────────────────────────────────────
+
+def counted_rankings(poll_id):
+    return [json.loads(b.ranking)
+            for b in Ballot.query.filter_by(poll_id=poll_id, voided=False).all()]
+
+
+def film_labels(films):
+    """id -> label. Titles that appear more than once get the student name added."""
+    seen = defaultdict(int)
+    for f in films:
+        seen[f.title.strip().lower()] += 1
+    out = {}
+    for f in films:
+        dup = seen[f.title.strip().lower()] > 1
+        out[f.id] = f"{f.title} ({f.student or 'film #' + str(f.id)})" if dup else f.title
+    return out
+
+
+def compute_results(poll, films):
+    """Tally for display. Returns (placements, primary_rounds, winner_label)."""
+    labels   = film_labels(films)
+    students = {f.id: f.student or "" for f in films}
+    raw      = sequential_placements(counted_rankings(poll.id), [f.id for f in films],
+                                     places=5, seed=poll.id)
+
+    def show_round(rd):
+        rows = [{
+            "id": fid, "title": labels[fid], "count": cnt,
+            "out": fid in rd["eliminated"], "win": fid == rd["winner"],
+        } for fid, cnt in rd["counts"].items()]
+        rows.sort(key=lambda r: (-r["count"], r["title"].lower()))
+        return {
+            "rows": rows, "exhausted": rd["exhausted"], "total": rd["total"],
+            "eliminated": [labels[f] for f in rd["eliminated"]],
+            "winner": labels[rd["winner"]] if rd["winner"] is not None else None,
+            "note": rd["note"],
         }
 
-        if total == 0:
-            rounds.append(rd)
-            break
-
-        for fid, cnt in counts.items():
-            if cnt > total / 2:
-                winner = film_map[fid]
-                rd["winner"] = winner
-                rounds.append(rd)
-                return rounds, winner
-
-        min_v    = min(counts.values())
-        to_elim  = [fid for fid, cnt in counts.items() if cnt == min_v]
-
-        if len(to_elim) == len(counts):          # full tie
-            best   = max(counts, key=lambda x: counts[x])
-            winner = film_map[best]
-            rd["winner"] = winner
-            rounds.append(rd)
-            return rounds, winner
-
-        eliminated.update(to_elim)
-        rd["eliminated"] = [film_map[fid] for fid in to_elim]
-        rounds.append(rd)
-        candidates -= eliminated
-
-        if len(candidates) == 1:
-            last = next(iter(candidates))
-            winner = film_map[last]
-            rounds[-1]["winner"] = winner
-            return rounds, winner
-
-        if not candidates:
-            break
-
-    return rounds, winner
-
-
-def build_placements(rounds, winner, n=5):
-    """
-    Placeholder — actual placements are now computed by build_sequential_placements.
-    Kept for compatibility; returns single-pass placements only used internally.
-    """
-    if not winner:
-        return []
-    return [{"place": 1, "films": [winner], "rounds": rounds}]
-
-
-def build_sequential_placements(ballots, film_map, n=5):
-    """
-    Sequential IRV: run a full IRV election to find 1st place, remove that
-    winner from all ballots, run again for 2nd place, and so on up to n places.
-    Each placement is a genuinely independent IRV result — not just elimination order.
-
-    Returns:
-        placements : [{place, films: [title], rounds: [...]}, ...]
-        primary_rounds : the round data for the 1st-place election (used for display)
-    """
-    if not ballots or not film_map:
-        return [], []
-
-    remaining_map  = dict(film_map)   # film_id → title, shrinks each iteration
-    working_ballots = [list(b) for b in ballots]  # deep copy so we don't mutate originals
-    placements     = []
-    primary_rounds = []
-
-    for place in range(1, n + 1):
-        if not remaining_map:
-            break
-
-        rounds, winner = run_irv(working_ballots, remaining_map)
-
-        if place == 1:
-            primary_rounds = rounds
-
-        if not winner:
-            break
-
-        placements.append({
-            "place":  place,
-            "films":  [winner],
-            "rounds": rounds,
-        })
-
-        # Remove the winner from remaining candidates and from all ballots
-        winner_id = next(fid for fid, title in remaining_map.items() if title == winner)
-        del remaining_map[winner_id]
-        working_ballots = [
-            [fid for fid in ballot if fid != winner_id]
-            for ballot in working_ballots
-        ]
-
-    return placements, primary_rounds
+    placements = [{
+        "place": p["place"],
+        "film_id": p["film_id"],
+        "films": [labels[p["film_id"]]],
+        "students": [students[p["film_id"]]],
+        "rounds": [show_round(r) for r in p["rounds"]],
+    } for p in raw]
+    primary = placements[0]["rounds"] if placements else []
+    winner  = placements[0]["films"][0] if placements else None
+    return placements, primary, winner
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -232,13 +330,24 @@ def enrich_films(films):
     return films
 
 
+def poll_films(poll_id):
+    return Film.query.filter_by(poll_id=poll_id).order_by(Film.sort_order, Film.id).all()
+
+
+def refuse_while_open(poll, what):
+    if poll.is_open:
+        flash(f"Close the poll before {what}. Changing it mid-vote gives students different ballots.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll.id))
+    return None
+
+
 # ── Public: poll listing ──────────────────────────────────────────────────────
 
 @app.route("/")
 def index():
     open_polls = Poll.query.filter_by(is_open=True).order_by(Poll.created_at.desc()).all()
     if len(open_polls) == 1:
-        return redirect(url_for("ballot", poll_id=open_polls[0].id))
+        return redirect(url_for("ballot", poll_id=open_polls[0].id, **request.args.to_dict()))
     return render_template("index.html", polls=open_polls)
 
 
@@ -248,19 +357,31 @@ def index():
 def ballot(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     if not poll.is_open:
-        # If results are visible, redirect to public results page
         if poll.results_visible:
             return redirect(url_for("public_results", poll_id=poll_id))
         return render_template("closed.html", poll=poll)
 
-    voter_token   = request.cookies.get(cookie_name(poll_id))
-    already_voted = bool(
-        voter_token and
-        Ballot.query.filter_by(poll_id=poll_id, voter_token=voter_token).first()
-    )
+    token = voter_cookie(poll_id)
+    voted_here = bool(token and Ballot.query.filter_by(poll_id=poll_id, voter_token=token).first())
 
-    films = enrich_films(Film.query.filter_by(poll_id=poll_id).order_by(Film.sort_order, Film.id).all())
-    return render_template("ballot.html", poll=poll, films=films, already_voted=already_voted, top_n=poll.top_n)
+    code, code_error = "", None
+    if poll.require_code:
+        code = normalize_code(request.args.get("code"))
+        if code:
+            bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first()
+            if bc is None:
+                code_error = "That code isn't valid for this poll. Check it against your slip."
+                code = ""
+            elif bc.used_at is not None:
+                code_error = "That code has already been used. Each code works once."
+                code = ""
+
+    films = enrich_films(poll_films(poll_id))
+    return render_template(
+        "ballot.html", poll=poll, films=films, top_n=poll.top_n,
+        already_voted=voted_here and not poll.require_code,
+        voted_here=voted_here, code=code, code_error=code_error,
+    )
 
 
 # ── Public: results ───────────────────────────────────────────────────────────
@@ -268,25 +389,16 @@ def ballot(poll_id):
 @app.route("/poll/<int:poll_id>/results")
 def public_results(poll_id):
     poll = Poll.query.get_or_404(poll_id)
-    if not poll.results_visible:
+    # Never show a live tally: results are public only once the poll is closed.
+    if poll.is_open or not poll.results_visible:
         return render_template("closed.html", poll=poll)
 
-    films         = Film.query.filter_by(poll_id=poll_id).all()
-    film_map      = {f.id: f.title for f in films}
-    film_students = {f.title: f.student for f in films}
-    ballots       = [json.loads(b.ranking) for b in Ballot.query.filter_by(poll_id=poll_id).all()]
-    placements, rounds = build_sequential_placements(ballots, film_map)
-    winner        = placements[0]["films"][0] if placements else None
-    ballot_count  = len(ballots)
-
+    films = poll_films(poll_id)
+    placements, rounds, winner = compute_results(poll, films)
     return render_template(
         "public_results.html",
-        poll=poll,
-        rounds=rounds,
-        winner=winner,
-        placements=placements,
-        film_students=film_students,
-        ballot_count=ballot_count,
+        poll=poll, rounds=rounds, winner=winner, placements=placements,
+        ballot_count=Ballot.query.filter_by(poll_id=poll_id, voided=False).count(),
         film_count=len(films),
     )
 
@@ -298,29 +410,55 @@ def vote(poll_id):
         flash("This poll is not open.", "error")
         return redirect(url_for("ballot", poll_id=poll_id))
 
-    voter_token = request.cookies.get(cookie_name(poll_id)) or str(uuid.uuid4())
+    code = normalize_code(request.form.get("code"))
+    back = redirect(url_for("ballot", poll_id=poll_id, code=code or None))
 
-    if Ballot.query.filter_by(poll_id=poll_id, voter_token=voter_token).first():
+    try:
+        raw = json.loads(request.form.get("ranking", "[]"))
+    except (ValueError, TypeError):
+        raw = None
+    ranking = validate_ranking(raw, {f.id for f in Film.query.filter_by(poll_id=poll_id)}, poll.top_n)
+    if ranking is None:
+        flash(f"That ballot wasn't valid. Pick between 1 and {poll.top_n} different films.", "error")
+        return back
+
+    if poll.require_code:
+        ip = client_ip()
+        if bad_code_ip.blocked(ip):
+            flash("Too many wrong codes from this network. Ask the organizer for help.", "error")
+            return redirect(url_for("ballot", poll_id=poll_id))
+        # Claim the code and store the ballot in one transaction: the UPDATE
+        # only succeeds for an unused code, so two submits can't both win.
+        now = datetime.utcnow()
+        claimed = (BallotCode.query
+                   .filter(BallotCode.poll_id == poll_id, BallotCode.code == code,
+                           BallotCode.used_at.is_(None))
+                   .update({"used_at": now}, synchronize_session=False))
+        if claimed != 1:
+            db.session.rollback()
+            bad_code_ip.hit(ip)
+            flash("That code isn't valid or has already been used. Each code works once.", "error")
+            return redirect(url_for("ballot", poll_id=poll_id))
+        bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first()
+        # One phone may vote for several people (each with their own code),
+        # so every coded ballot gets its own token.
+        token = str(uuid.uuid4())
+        db.session.add(Ballot(poll_id=poll_id, voter_token=token,
+                              ranking=json.dumps(ranking), code_id=bc.id))
+    else:
+        token = voter_cookie(poll_id) or str(uuid.uuid4())
+        db.session.add(Ballot(poll_id=poll_id, voter_token=token, ranking=json.dumps(ranking)))
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
         flash("A ballot has already been submitted from this browser.", "error")
         return redirect(url_for("ballot", poll_id=poll_id))
 
-    try:
-        ranking = [int(x) for x in json.loads(request.form.get("ranking", "[]"))]
-    except (ValueError, TypeError):
-        flash("Invalid ballot.", "error")
-        return redirect(url_for("ballot", poll_id=poll_id))
-
-    valid_ids = {f.id for f in Film.query.filter_by(poll_id=poll_id).all()}
-    if not ranking or not all(fid in valid_ids for fid in ranking):
-        flash("Invalid ballot: unknown films.", "error")
-        return redirect(url_for("ballot", poll_id=poll_id))
-
-    db.session.add(Ballot(poll_id=poll_id, voter_token=voter_token, ranking=json.dumps(ranking)))
-    db.session.commit()
-
     resp = make_response(redirect(url_for("thank_you", poll_id=poll_id)))
-    resp.set_cookie(cookie_name(poll_id), voter_token,
-                    max_age=COOKIE_MAX_AGE, httponly=True, samesite="Lax")
+    resp.set_cookie(cookie_name(poll_id), token, max_age=COOKIE_MAX_AGE,
+                    httponly=True, samesite="Lax", secure=COOKIE_SECURE)
     return resp
 
 
@@ -333,7 +471,6 @@ def thank_you(poll_id):
 # ── Admin auth ────────────────────────────────────────────────────────────────
 
 def admin_required(f):
-    from functools import wraps
     @wraps(f)
     def decorated(*args, **kwargs):
         if not session.get("admin_logged_in"):
@@ -345,16 +482,24 @@ def admin_required(f):
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     if request.method == "POST":
-        if request.form.get("password") == ADMIN_PASSWORD:
+        ip = client_ip()
+        if login_fail_ip.blocked(ip) or login_fail_global.blocked("all"):
+            flash("Too many wrong passwords. Wait 10 minutes and try again.", "error")
+            return render_template("admin_login.html"), 429
+        if ADMIN_PASSWORD and hmac.compare_digest(
+                request.form.get("password", "").encode(), ADMIN_PASSWORD.encode()):
+            session.clear()
             session["admin_logged_in"] = True
             return redirect(url_for("admin_home"))
+        login_fail_ip.hit(ip)
+        login_fail_global.hit("all")
         flash("Incorrect password.", "error")
     return render_template("admin_login.html")
 
 
-@app.route("/admin/logout")
+@app.route("/admin/logout", methods=["POST"])
 def admin_logout():
-    session.pop("admin_logged_in", None)
+    session.clear()
     return redirect(url_for("admin_login"))
 
 
@@ -365,9 +510,16 @@ def admin_logout():
 def admin_home():
     polls = Poll.query.order_by(Poll.created_at.desc()).all()
     for p in polls:
-        p.ballot_count = Ballot.query.filter_by(poll_id=p.id).count()
+        p.ballot_count = Ballot.query.filter_by(poll_id=p.id, voided=False).count()
         p.film_count   = Film.query.filter_by(poll_id=p.id).count()
     return render_template("admin_home.html", polls=polls)
+
+
+def _read_top_n(default=5):
+    try:
+        return min(20, max(1, int(request.form.get("top_n", default))))
+    except (ValueError, TypeError):
+        return default
 
 
 @app.route("/admin/polls/create", methods=["POST"])
@@ -375,14 +527,11 @@ def admin_home():
 def admin_create_poll():
     name = request.form.get("name", "").strip()
     desc = request.form.get("description", "").strip()
-    try:
-        top_n = max(1, int(request.form.get("top_n", 5)))
-    except (ValueError, TypeError):
-        top_n = 5
     if not name:
         flash("Poll name is required.", "error")
         return redirect(url_for("admin_home"))
-    poll = Poll(name=name, description=desc, top_n=top_n)
+    poll = Poll(name=name, description=desc, top_n=_read_top_n(),
+                require_code=request.form.get("require_code") == "1")
     db.session.add(poll)
     db.session.commit()
     flash(f'Poll "{name}" created.', "success")
@@ -394,6 +543,7 @@ def admin_create_poll():
 def admin_delete_poll(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     name = poll.name
+    Ballot.query.filter_by(poll_id=poll_id).delete()
     db.session.delete(poll)
     db.session.commit()
     flash(f'Poll "{name}" deleted.', "success")
@@ -402,29 +552,45 @@ def admin_delete_poll(poll_id):
 
 # ── Admin: poll detail ────────────────────────────────────────────────────────
 
+def ballots_per_minute(ballots):
+    buckets = defaultdict(int)
+    for b in ballots:
+        buckets[local_time(b.submitted_at).replace(second=0, microsecond=0)] += 1
+    rows = sorted(buckets.items())
+    peak = max((n for _, n in rows), default=0)
+    return [{"minute": m, "count": n, "pct": round(n / peak * 100) if peak else 0} for m, n in rows], peak
+
+
 @app.route("/admin/polls/<int:poll_id>")
 @admin_required
 def admin_poll(poll_id):
-    poll         = Poll.query.get_or_404(poll_id)
-    films        = enrich_films(Film.query.filter_by(poll_id=poll_id).order_by(Film.sort_order, Film.id).all())
-    ballot_count = Ballot.query.filter_by(poll_id=poll_id).count()
+    poll    = Poll.query.get_or_404(poll_id)
+    films   = enrich_films(poll_films(poll_id))
+    labels  = film_labels(films)
+    ballots = Ballot.query.filter_by(poll_id=poll_id).order_by(Ballot.submitted_at.desc(), Ballot.id.desc()).all()
+    counted = sum(1 for b in ballots if not b.voided)
 
-    rounds, winner = None, None
-    placements     = []
-    if not poll.is_open and ballot_count > 0:
-        film_map              = {f.id: f.title for f in films}
-        ballots               = [json.loads(b.ranking) for b in Ballot.query.filter_by(poll_id=poll_id).all()]
-        placements, rounds    = build_sequential_placements(ballots, film_map)
-        winner                = placements[0]["films"][0] if placements else None
+    ballot_rows = [{
+        "id": b.id, "at": local_time(b.submitted_at), "voided": b.voided,
+        "code": b.code.code if b.code else None,
+        "picks": [labels.get(fid, "(removed film)") for fid in json.loads(b.ranking)],
+    } for b in ballots]
+    timeline, peak = ballots_per_minute(ballots)
+
+    code_total = BallotCode.query.filter_by(poll_id=poll_id).count()
+    code_used  = BallotCode.query.filter(BallotCode.poll_id == poll_id, BallotCode.used_at.isnot(None)).count()
+
+    placements, rounds, winner = [], None, None
+    if not poll.is_open and counted > 0:
+        placements, rounds, winner = compute_results(poll, films)
 
     return render_template(
         "admin_poll.html",
-        poll=poll,
-        films=films,
-        ballot_count=ballot_count,
-        rounds=rounds,
-        winner=winner,
-        placements=placements,
+        poll=poll, films=films,
+        ballot_count=counted, voided_count=len(ballots) - counted,
+        ballot_rows=ballot_rows, timeline=timeline, peak=peak,
+        code_total=code_total, code_used=code_used,
+        rounds=rounds, winner=winner, placements=placements,
     )
 
 
@@ -435,7 +601,11 @@ def admin_open_poll(poll_id):
     if Film.query.filter_by(poll_id=poll_id).count() == 0:
         flash("Add at least one film before opening the poll.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
+    if poll.require_code and not BallotCode.query.filter_by(poll_id=poll_id, used_at=None).first():
+        flash("This poll needs ballot codes. Generate and print them before opening.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll_id))
     poll.is_open = True
+    poll.results_visible = False
     db.session.commit()
     flash("Poll is now open.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
@@ -447,7 +617,7 @@ def admin_close_poll(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     poll.is_open = False
     db.session.commit()
-    flash("Poll closed. IRV results shown below.", "success")
+    flash("Poll closed. Check the ballot list below before revealing results.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
@@ -473,37 +643,22 @@ def admin_export_winners(poll_id):
         flash("Close the poll before exporting winners.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
 
-    films        = Film.query.filter_by(poll_id=poll_id).all()
-    film_map     = {f.id: f.title for f in films}
-    film_lookup  = {f.title: f for f in films}
-    ballots      = [json.loads(b.ranking) for b in Ballot.query.filter_by(poll_id=poll_id).all()]
-    placements, _ = build_sequential_placements(ballots, film_map)
+    films = poll_films(poll_id)
+    by_id = {f.id: f for f in films}
+    placements, _, _ = compute_results(poll, films)
 
     out    = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["title", "student", "genre", "class", "professor", "semester", "place"])
-
     for p in placements:
-        for title in p["films"]:
-            f = film_lookup.get(title)
-            writer.writerow([
-                title,
-                f.student   if f else "",
-                f.genre     if f else "",
-                f.class_num if f else "",
-                f.professor if f else "",
-                f.semester  if f else "",
-                f"{p['place']}",
-            ])
+        f = by_id[p["film_id"]]
+        writer.writerow([f.title, f.student, f.genre, f.class_num, f.professor, f.semester, p["place"]])
 
-    # Slugify poll name for filename
     safe_name = "".join(c if c.isalnum() or c in "-_ " else "" for c in poll.name)
-    safe_name = safe_name.strip().replace(" ", "-").lower()
-    filename  = f"{safe_name}-winners.csv"
-
+    safe_name = safe_name.strip().replace(" ", "-").lower() or "poll"
     resp = make_response(out.getvalue())
     resp.headers["Content-Type"]        = "text/csv"
-    resp.headers["Content-Disposition"] = f"attachment; filename={filename}"
+    resp.headers["Content-Disposition"] = f"attachment; filename={safe_name}-winners.csv"
     return resp
 
 
@@ -513,19 +668,103 @@ def admin_rename_poll(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     name = request.form.get("name", "").strip()
     desc = request.form.get("description", "").strip()
-    try:
-        top_n = max(1, int(request.form.get("top_n", 5)))
-    except (ValueError, TypeError):
-        top_n = 5
     if not name:
         flash("Name is required.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
-    poll.name        = name
-    poll.description = desc
-    poll.top_n       = top_n
+    top_n = _read_top_n(poll.top_n)
+    if poll.is_open and top_n != poll.top_n:
+        flash("Close the poll before changing how many picks voters make.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll_id))
+    poll.name, poll.description, poll.top_n = name, desc, top_n
     db.session.commit()
     flash("Poll updated.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
+# ── Admin: ballot codes ───────────────────────────────────────────────────────
+
+@app.route("/admin/polls/<int:poll_id>/codes/require", methods=["POST"])
+@admin_required
+def admin_toggle_require_code(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "changing the ballot-code setting")
+    if stop:
+        return stop
+    poll.require_code = not poll.require_code
+    db.session.commit()
+    flash("Ballot codes are now required." if poll.require_code
+          else "Ballot codes turned off. Anyone with the link can vote once per browser, "
+               "and a private window counts as a new browser.",
+          "success" if poll.require_code else "error")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
+@app.route("/admin/polls/<int:poll_id>/codes/generate", methods=["POST"])
+@admin_required
+def admin_generate_codes(poll_id):
+    Poll.query.get_or_404(poll_id)
+    try:
+        count = int(request.form.get("count", 0))
+    except (ValueError, TypeError):
+        count = 0
+    if not 1 <= count <= MAX_CODES_PER_BATCH:
+        flash(f"Generate between 1 and {MAX_CODES_PER_BATCH} codes at a time.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll_id))
+    new_codes(poll_id, count)
+    db.session.commit()
+    flash(f"{count} ballot codes created. Print the slips and hand one to each student.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id) + "#codes")
+
+
+@app.route("/admin/polls/<int:poll_id>/codes/print")
+@admin_required
+def admin_print_codes(poll_id):
+    poll  = Poll.query.get_or_404(poll_id)
+    codes = BallotCode.query.filter_by(poll_id=poll_id, used_at=None).order_by(BallotCode.id).all()
+    base  = request.host_url.rstrip("/")
+    return render_template("codes_print.html", poll=poll, codes=codes,
+                           ballot_url=f"{base}/poll/{poll_id}")
+
+
+@app.route("/admin/polls/<int:poll_id>/codes/unused/delete", methods=["POST"])
+@admin_required
+def admin_delete_unused_codes(poll_id):
+    Poll.query.get_or_404(poll_id)
+    n = BallotCode.query.filter_by(poll_id=poll_id, used_at=None).delete()
+    db.session.commit()
+    flash(f"{n} unused code(s) deleted. Those slips no longer work.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id) + "#codes")
+
+
+# ── Admin: ballots ────────────────────────────────────────────────────────────
+
+@app.route("/admin/polls/<int:poll_id>/ballots/<int:ballot_id>/void", methods=["POST"])
+@admin_required
+def admin_void_ballot(poll_id, ballot_id):
+    b = Ballot.query.filter_by(id=ballot_id, poll_id=poll_id).first_or_404()
+    b.voided    = not b.voided
+    b.voided_at = datetime.utcnow() if b.voided else None
+    db.session.commit()
+    flash(f"Ballot #{b.id} {'voided. It no longer counts' if b.voided else 'restored. It counts again'}.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id) + "#ballots")
+
+
+@app.route("/admin/polls/<int:poll_id>/ballots/export")
+@admin_required
+def admin_export_ballots(poll_id):
+    Poll.query.get_or_404(poll_id)
+    labels = film_labels(poll_films(poll_id))
+    out    = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["ballot", "submitted_utc", "code", "counted", "picks"])
+    for b in Ballot.query.filter_by(poll_id=poll_id).order_by(Ballot.submitted_at).all():
+        writer.writerow([b.id, b.submitted_at.isoformat(timespec="seconds"),
+                         b.code.code if b.code else "", "no" if b.voided else "yes",
+                         " > ".join(labels.get(f, "(removed film)") for f in json.loads(b.ranking))])
+    resp = make_response(out.getvalue())
+    resp.headers["Content-Type"]        = "text/csv"
+    resp.headers["Content-Disposition"] = f"attachment; filename=poll-{poll_id}-ballots.csv"
+    return resp
 
 
 # ── Admin: films ──────────────────────────────────────────────────────────────
@@ -533,7 +772,10 @@ def admin_rename_poll(poll_id):
 @app.route("/admin/polls/<int:poll_id>/films/add", methods=["POST"])
 @admin_required
 def admin_add_film(poll_id):
-    Poll.query.get_or_404(poll_id)
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "adding films")
+    if stop:
+        return stop
     title     = request.form.get("title",     "").strip()
     student   = request.form.get("student",   "").strip()
     genre     = request.form.get("genre",     "").strip()
@@ -543,7 +785,6 @@ def admin_add_film(poll_id):
     if not title:
         flash("Film title is required.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
-    # Place manually added films after all existing ones
     max_order = db.session.query(db.func.max(Film.sort_order)).filter_by(poll_id=poll_id).scalar() or 0
     db.session.add(Film(
         poll_id=poll_id, title=title, student=student, genre=genre,
@@ -558,6 +799,10 @@ def admin_add_film(poll_id):
 @app.route("/admin/polls/<int:poll_id>/films/<int:film_id>/delete", methods=["POST"])
 @admin_required
 def admin_delete_film(poll_id, film_id):
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "removing films")
+    if stop:
+        return stop
     film = Film.query.filter_by(id=film_id, poll_id=poll_id).first_or_404()
     db.session.delete(film)
     db.session.commit()
@@ -568,13 +813,20 @@ def admin_delete_film(poll_id, film_id):
 @app.route("/admin/polls/<int:poll_id>/films/upload", methods=["POST"])
 @admin_required
 def admin_upload_csv(poll_id):
-    Poll.query.get_or_404(poll_id)
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "importing films")
+    if stop:
+        return stop
     f = request.files.get("csv_file")
     if not f or not f.filename.lower().endswith(".csv"):
         flash("Please upload a .csv file.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
 
-    stream  = io.StringIO(f.stream.read().decode("utf-8-sig"))
+    try:
+        stream = io.StringIO(f.stream.read().decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        flash("That file isn't UTF-8 text. Export it from your spreadsheet as 'CSV UTF-8'.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll_id))
     reader  = csv.DictReader(stream)
     headers = {c.strip().lower() for c in (reader.fieldnames or [])}
 
@@ -583,24 +835,23 @@ def admin_upload_csv(poll_id):
         return redirect(url_for("admin_poll", poll_id=poll_id))
 
     added, skipped = 0, 0
-    # Start sort_order after any existing films in this poll
     max_order = db.session.query(db.func.max(Film.sort_order)).filter_by(poll_id=poll_id).scalar() or 0
     next_order = max_order + 1
 
     for row in reader:
-        row       = {k.strip().lower(): (v or "").strip() for k, v in row.items()}
-        title     = row.get("title", "")
+        row   = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if isinstance(v, str) or v is None}
+        title = row.get("title", "")
         if not title:
             skipped += 1
             continue
         db.session.add(Film(
             poll_id    = poll_id,
-            title      = title,
-            student    = row.get("student",   ""),
-            genre      = row.get("genre",     ""),
-            semester   = row.get("semester",  ""),
-            class_num  = row.get("class",     ""),
-            professor  = row.get("professor", ""),
+            title      = title[:200],
+            student    = row.get("student",   "")[:200],
+            genre      = row.get("genre",     "")[:100],
+            semester   = row.get("semester",  "")[:50],
+            class_num  = row.get("class",     "")[:50],
+            professor  = row.get("professor", "")[:100],
             sort_order = next_order,
         ))
         next_order += 1
@@ -630,7 +881,10 @@ def admin_csv_template():
 @app.route("/admin/polls/<int:poll_id>/ballots/clear", methods=["POST"])
 @admin_required
 def admin_clear_ballots(poll_id):
-    Poll.query.get_or_404(poll_id)
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "clearing ballots")
+    if stop:
+        return stop
     Ballot.query.filter_by(poll_id=poll_id).delete()
     db.session.commit()
     flash("All ballots cleared.", "success")
@@ -640,7 +894,10 @@ def admin_clear_ballots(poll_id):
 @app.route("/admin/polls/<int:poll_id>/films/clear", methods=["POST"])
 @admin_required
 def admin_clear_films(poll_id):
-    Poll.query.get_or_404(poll_id)
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "clearing films")
+    if stop:
+        return stop
     Film.query.filter_by(poll_id=poll_id).delete()
     db.session.commit()
     flash("All films cleared.", "success")
@@ -650,7 +907,7 @@ def admin_clear_films(poll_id):
 # ── Init ──────────────────────────────────────────────────────────────────────
 
 with app.app_context():
-    db.create_all()
+    upgrade_schema()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=False)

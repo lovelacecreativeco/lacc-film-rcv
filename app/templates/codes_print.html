@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ballot slips — {{ poll.name }}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Public Sans", system-ui, sans-serif; background: #fff; color: #111; padding: 16px; }
+  .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; font-size: 14px; }
+  .toolbar button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 6px; border: 0; background: #111; color: #fff; cursor: pointer; }
+  .sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0; }
+  .slip {
+    border: 1px dashed #999; padding: 12px 14px; display: flex; gap: 12px; align-items: center;
+    break-inside: avoid; page-break-inside: avoid; min-height: 120px;
+  }
+  .qr { width: 84px; height: 84px; flex-shrink: 0; }
+  .qr img, .qr canvas { width: 84px !important; height: 84px !important; }
+  .poll { font-size: 11px; font-weight: 700; line-height: 1.25; margin-bottom: 4px; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 800; letter-spacing: 0.12em; }
+  .how { font-size: 10px; color: #444; line-height: 1.35; margin-top: 4px; }
+  .how .url { word-break: break-all; font-weight: 600; color: #111; }
+  .empty { font-size: 15px; padding: 24px 0; }
+  @media print {
+    body { padding: 0; }
+    .toolbar { display: none; }
+    .sheet { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button onclick="window.print()">Print {{ codes | length }} slips</button>
+  <span>{{ poll.name }} · one slip per student · each code works once</span>
+</div>
+
+{% if codes %}
+<div class="sheet">
+  {% for c in codes %}
+  <div class="slip">
+    <div class="qr" data-url="{{ ballot_url }}?code={{ c.code }}"></div>
+    <div>
+      <div class="poll">{{ poll.name }}</div>
+      <div class="code">{{ c.code[:3] }}&#8202;{{ c.code[3:] }}</div>
+      <div class="how">Scan, or go to <span class="url">{{ ballot_url }}</span> and enter this code. Works once.</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No unused codes. Generate some on the poll page first.</p>
+{% endif %}
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+  if (window.QRCode) {
+    document.querySelectorAll('.qr').forEach(el => {
+      new QRCode(el, { text: el.dataset.url, width: 168, height: 168, correctLevel: QRCode.CorrectLevel.M });
+    });
+  } else {
+    document.querySelectorAll('.qr').forEach(el => el.style.display = 'none');
+  }
+</script>
+</body>
+</html>

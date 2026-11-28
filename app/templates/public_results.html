@@ -193,8 +193,8 @@
     <div>
       {% for title in p.films %}
       <div class="standing-title">{{ title }}</div>
-      {% if film_students.get(title) %}
-      <div style="font-size:0.78rem; color:var(--muted); margin-top:0.15rem;">{{ film_students[title] }}</div>
+      {% if p.students[loop.index0] %}
+      <div style="font-size:0.78rem; color:var(--muted); margin-top:0.15rem;">{{ p.students[loop.index0] }}</div>
       {% endif %}
       {% endfor %}
     </div>
@@ -237,22 +237,23 @@
           {% elif round.eliminated %}Eliminated: {{ round.eliminated | join(", ") }}
           {% else %}Tally{% endif %}
         </div>
+{% if round.note %}<div style="font-size:0.75rem; color:var(--muted); margin:0.15rem 0 0.4rem;">&#9878; {{ round.note | capitalize }}</div>{% endif %}
 
         {% set total = round.total if round.total > 0 else 1 %}
-        {% for title, count in round.counts.items() | sort(attribute='1', reverse=true) %}
-        {% set pct = (count / total * 100) | round(1) %}
+        {% for row in round.rows %}
+        {% set pct = (row.count / total * 100) | round(1) %}
         <div class="bar-row">
           <div class="bar-label">
-            {{ title }}
-            {% if round.eliminated and title in round.eliminated %}<span class="elim-tag">OUT</span>{% endif %}
+            {{ row.title }}
+            {% if row.out %}<span class="elim-tag">OUT</span>{% endif %}
           </div>
           <div class="bar-track">
             <div class="bar-fill
-              {% if round.winner and title == round.winner %}winner-bar
-              {% elif round.eliminated and title in round.eliminated %}elim-bar{% endif %}"
+              {% if row.win %}winner-bar
+              {% elif row.out %}elim-bar{% endif %}"
               style="width:{{ pct }}%;">{% if pct > 8 %}{{ pct }}%{% endif %}</div>
           </div>
-          <div class="bar-count">{{ count }}</div>
+          <div class="bar-count">{{ row.count }}</div>
         </div>
         {% endfor %}
 

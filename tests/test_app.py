@@ -1,0 +1,235 @@
+import json
+import re
+import pytest
+
+import app as rcv
+from app import app, db, Poll, Film, Ballot, BallotCode
+
+PW = "correct-horse-battery"
+
+
+@pytest.fixture(autouse=True)
+def fresh_db():
+    with app.app_context():
+        db.drop_all()
+        rcv.upgrade_schema()
+    for lim in (rcv.login_fail_ip, rcv.login_fail_global, rcv.bad_code_ip):
+        lim.hits.clear()
+    yield
+
+
+def csrf_from(client, url, required=True):
+    html = client.get(url).get_data(as_text=True)
+    m = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    if not m and not required:
+        # Page has no POST form (code entry, "already voted"). A scripted attacker
+        # can still get a token for its session from any form page.
+        return csrf_from(client, "/admin/login")
+    assert m, f"no csrf token on {url}"
+    return m.group(1)
+
+
+def admin_client():
+    c = app.test_client()
+    tok = csrf_from(c, "/admin/login")
+    r = c.post("/admin/login", data={"password": PW, "csrf_token": tok})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/admin")
+    return c
+
+
+def make_poll(require_code=True, top_n=3, films=("A", "B", "C", "D"), codes=5, open_=True):
+    with app.app_context():
+        p = Poll(name="Test", top_n=top_n, require_code=require_code)
+        db.session.add(p); db.session.flush()
+        ids = []
+        for i, t in enumerate(films):
+            f = Film(poll_id=p.id, title=t, student=f"S{i}", sort_order=i)
+            db.session.add(f); db.session.flush(); ids.append(f.id)
+        made = [c.code for c in rcv.new_codes(p.id, codes)] if codes else []
+        p.is_open = open_
+        db.session.commit()
+        return p.id, ids, made
+
+
+def cast(poll_id, ranking, code=None, client=None):
+    c = client or app.test_client()          # new client = new browser / private window
+    url = f"/poll/{poll_id}" + (f"?code={code}" if code else "")
+    tok = csrf_from(c, url, required=False)
+    data = {"ranking": json.dumps(ranking), "csrf_token": tok}
+    if code:
+        data["code"] = code
+    return c.post(f"/poll/{poll_id}/vote", data=data)
+
+
+def counted(poll_id):
+    with app.app_context():
+        return Ballot.query.filter_by(poll_id=poll_id, voided=False).count()
+
+
+# ── The must-not-break property: one code, one counted ballot ────────────────
+
+def test_fifty_private_windows_one_code_one_ballot():
+    pid, ids, codes = make_poll()
+    results = [cast(pid, [ids[0]], code=codes[0]).headers["Location"] for _ in range(50)]
+    assert results[0].endswith("/thanks")
+    assert all(not r.endswith("/thanks") for r in results[1:])
+    assert counted(pid) == 1
+
+
+def test_no_code_no_ballot():
+    pid, ids, _ = make_poll()
+    c = app.test_client()
+    tok = csrf_from(c, f"/poll/{pid}", required=False)
+    r = c.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok})
+    assert not r.headers["Location"].endswith("/thanks")
+    assert counted(pid) == 0
+
+
+def test_each_code_votes_once_even_from_one_phone():
+    pid, ids, codes = make_poll(codes=3)
+    phone = app.test_client()
+    for code in codes:
+        assert cast(pid, [ids[1]], code=code, client=phone).headers["Location"].endswith("/thanks")
+    assert counted(pid) == 3
+
+
+def test_code_from_another_poll_rejected():
+    pid1, ids1, codes1 = make_poll()
+    pid2, ids2, _ = make_poll()
+    r = cast(pid2, [ids2[0]], code=codes1[0])
+    assert not r.headers["Location"].endswith("/thanks")
+    assert counted(pid2) == 0
+
+
+def test_code_is_case_and_space_insensitive():
+    pid, ids, codes = make_poll()
+    messy = codes[0][:3].lower() + " " + codes[0][3:].lower()
+    assert cast(pid, [ids[0]], code=messy).headers["Location"].endswith("/thanks")
+
+
+def test_wrong_codes_are_rate_limited():
+    pid, ids, codes = make_poll()
+    for _ in range(30):
+        cast(pid, [ids[0]], code="ZZZZZZ")
+    # Even a real code is refused once this network is locked out
+    r = cast(pid, [ids[0]], code=codes[0])
+    assert not r.headers["Location"].endswith("/thanks")
+
+
+# ── Malformed rankings (judge F6) ────────────────────────────────────────────
+
+@pytest.mark.parametrize("bad", ["repeat", "too_many", "string", "float", "bool", "foreign", "empty"])
+def test_malformed_ranking_rejected(bad):
+    pid, ids, codes = make_poll(top_n=3)
+    rk = {
+        "repeat": [ids[0], ids[0]], "too_many": ids[:4], "string": [str(ids[0])],
+        "float": [ids[0] + 0.5], "bool": [True], "foreign": [99999], "empty": [],
+    }[bad]
+    r = cast(pid, rk, code=codes[0])
+    assert not r.headers["Location"].endswith("/thanks")
+    assert counted(pid) == 0
+    with app.app_context():   # a rejected ballot must not burn the code
+        assert BallotCode.query.filter_by(code=codes[0]).first().used_at is None
+
+
+# ── Cookie-only mode still blocks the same browser ───────────────────────────
+
+def test_cookie_mode_same_browser_blocked():
+    pid, ids, _ = make_poll(require_code=False, codes=0)
+    c = app.test_client()
+    assert cast(pid, [ids[0]], client=c).headers["Location"].endswith("/thanks")
+    assert not cast(pid, [ids[0]], client=c).headers["Location"].endswith("/thanks")
+    assert counted(pid) == 1
+
+
+def test_bogus_long_cookie_ignored():
+    pid, ids, _ = make_poll(require_code=False, codes=0)
+    c = app.test_client()
+    c.set_cookie(f"rcv_voter_{pid}", "x" * 200)
+    assert cast(pid, [ids[0]], client=c).headers["Location"].endswith("/thanks")
+
+
+# ── Admin protections (judge F8, F9, F10, F15) ───────────────────────────────
+
+def test_post_without_csrf_rejected():
+    c = admin_client()
+    pid, _, _ = make_poll(open_=False)
+    r = c.post(f"/admin/polls/{pid}/ballots/clear", headers={"Origin": "https://evil.example"})
+    assert r.status_code == 400
+
+
+def test_login_lockout_after_five_failures():
+    c = app.test_client()
+    for _ in range(5):
+        c.post("/admin/login", data={"password": "nope", "csrf_token": csrf_from(c, "/admin/login")})
+    r = c.post("/admin/login", data={"password": PW, "csrf_token": csrf_from(c, "/admin/login")})
+    assert r.status_code == 429
+
+
+def test_results_hidden_while_open():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    with app.app_context():
+        p = db.session.get(Poll, pid); p.results_visible = True; db.session.commit()
+    html = app.test_client().get(f"/poll/{pid}/results").get_data(as_text=True)
+    assert "is Closed" in html
+
+
+def test_open_resets_results_visible():
+    c = admin_client()
+    pid, ids, codes = make_poll(open_=False)
+    with app.app_context():
+        p = db.session.get(Poll, pid); p.results_visible = True; db.session.commit()
+    c.post(f"/admin/polls/{pid}/open", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        assert p.is_open and not p.results_visible
+
+
+def test_cannot_delete_film_while_open():
+    c = admin_client()
+    pid, ids, _ = make_poll()
+    c.post(f"/admin/polls/{pid}/films/{ids[0]}/delete", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
+    with app.app_context():
+        assert Film.query.filter_by(poll_id=pid).count() == 4
+
+
+def test_void_removes_ballot_from_tally_and_restore_brings_it_back():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[0]], code=codes[0]); cast(pid, [ids[1]], code=codes[1]); cast(pid, [ids[1]], code=codes[2])
+    with app.app_context():
+        bid = Ballot.query.filter_by(poll_id=pid).order_by(Ballot.id.desc()).first().id
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/ballots/{bid}/void", data={"csrf_token": tok})
+    assert counted(pid) == 2
+    c.post(f"/admin/polls/{pid}/ballots/{bid}/void", data={"csrf_token": tok})
+    assert counted(pid) == 3
+
+
+def test_admin_page_and_print_render():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[0]], code=codes[0])
+    html = c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+    assert codes[0] in html and "Void" in html
+    assert codes[1] in c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+
+
+def test_duplicate_titles_shown_apart_in_export():
+    c = admin_client()
+    pid, ids, codes = make_poll(films=("Untitled", "Untitled", "Static"), codes=3)
+    cast(pid, [ids[0], ids[1]], code=codes[0]); cast(pid, [ids[0]], code=codes[1]); cast(pid, [ids[1]], code=codes[2])
+    with app.app_context():
+        p = db.session.get(Poll, pid); p.is_open = False; db.session.commit()
+    rows = c.get(f"/admin/polls/{pid}/export/winners").get_data(as_text=True).strip().splitlines()[1:]
+    students = [r.split(",")[1] for r in rows]
+    assert students[:2] == ["S0", "S1"]
+
+
+def test_refuses_default_secrets(monkeypatch):
+    import importlib, subprocess, sys, os
+    env = dict(os.environ, SECRET_KEY="change-me-in-prod", ADMIN_PASSWORD="admin123")
+    r = subprocess.run([sys.executable, "-c", "import app"], cwd=os.path.dirname(rcv.__file__),
+                       env=env, capture_output=True, text=True)
+    assert r.returncode != 0 and "SECRET_KEY" in r.stderr

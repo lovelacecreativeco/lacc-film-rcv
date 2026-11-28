@@ -175,6 +175,27 @@
   </div>
 </div>
 
+{% elif poll.require_code and not code %}
+<div class="card">
+  <h2 style="margin-bottom:0.4rem;">Enter your ballot code</h2>
+  <p style="color:var(--muted); font-size:0.88rem; line-height:1.55; margin-bottom:1rem;">
+    It's the 6-character code on the slip you got at the door. Each code works once.
+  </p>
+  {% if code_error %}<div class="flash error" style="margin-bottom:1rem;">{{ code_error }}</div>{% endif %}
+  <form method="GET" action="/poll/{{ poll.id }}" autocomplete="off">
+    <input type="text" name="code" id="code-input" inputmode="text" autocapitalize="characters"
+      spellcheck="false" maxlength="12" placeholder="ABC 123" required autofocus
+      style="font-size:1.6rem; font-weight:800; letter-spacing:0.18em; text-align:center; text-transform:uppercase; margin-bottom:0.85rem;">
+    <button type="submit" class="btn btn-primary" style="width:100%;">Start voting</button>
+  </form>
+  {% if voted_here %}
+  <p style="font-size:0.78rem; color:var(--muted); margin-top:0.85rem;">
+    A ballot was already sent from this phone. To vote for someone else, enter their own code.
+  </p>
+  {% endif %}
+  <p style="font-size:0.78rem; color:var(--muted); margin-top:0.85rem;">No slip? Ask the organizer at the front.</p>
+</div>
+
 {% else %}
 
 {# Pass film data to JS as JSON #}
@@ -199,7 +220,9 @@ const TOP_N = {{ top_n }};
 </script>
 
 <form method="POST" action="/poll/{{ poll.id }}/vote" id="ballot-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="ranking" id="ranking-input">
+  <input type="hidden" name="code" value="{{ code }}">
 
   <!-- Step view -->
   <div id="step-view">
@@ -238,11 +261,11 @@ const TOP_N = {{ top_n }};
       <h2>Your Picks</h2>
       <ul class="review-list" id="review-list"></ul>
       <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
-        <button type="submit" class="btn btn-primary">Submit My Ballot</button>
+        <button type="submit" class="btn btn-primary" id="submit-btn">Submit My Ballot</button>
         <button type="button" class="btn btn-ghost btn-sm" id="restart-btn">Start Over</button>
       </div>
       <p style="font-size:0.78rem; color:var(--muted); margin-top:0.6rem;">
-        One ballot per browser. Locked in once submitted.
+        {% if poll.require_code %}Code {{ code[:3] }} {{ code[3:] }}. {% endif %}Locked in once submitted.
       </p>
     </div>
   </div>
@@ -282,6 +305,15 @@ const TOP_N = {{ top_n }};
   const skipBtn    = document.getElementById('skip-btn');
   const reviewList = document.getElementById('review-list');
   const rankInput  = document.getElementById('ranking-input');
+  const submitBtn  = document.getElementById('submit-btn');
+
+  // One tap sends one ballot, even on slow WiFi.
+  document.getElementById('ballot-form').addEventListener('submit', e => {
+    if (picks.length === 0 || submitBtn.dataset.sent) { e.preventDefault(); return; }
+    submitBtn.dataset.sent = '1';
+    submitBtn.textContent = 'Sending…';
+    submitBtn.style.opacity = '0.6';
+  });
 
   // ── Build pips ───────────────────────────────────────────────────────────────
   function buildPips() {
@@ -431,11 +463,13 @@ const TOP_N = {{ top_n }};
     // If no picks at all, show a message
     if (picks.length === 0) {
       reviewList.innerHTML = `<li style="padding:1rem 0; color:var(--muted); font-size:0.88rem;">
-        No picks selected.
+        No picks yet. Tap Start Over to pick at least one film.
       </li>`;
     }
 
     rankInput.value = JSON.stringify(picks);
+    submitBtn.disabled = picks.length === 0;
+    submitBtn.style.opacity = picks.length === 0 ? '0.4' : '';
 
     // Edit buttons — go back to that step
     reviewList.querySelectorAll('.review-edit').forEach(btn => {
