@@ -19,7 +19,7 @@
   .poll { font-size: 11px; font-weight: 700; line-height: 1.25; margin-bottom: 4px; }
   .code { font-family: ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 800; letter-spacing: 0.12em; }
   .how { font-size: 10px; color: #444; line-height: 1.35; margin-top: 4px; }
-  .how .url { word-break: break-all; font-weight: 600; color: #111; }
+  .how .url { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: #111; font-size: 11px; overflow-wrap: anywhere; }
   .empty { font-size: 15px; padding: 24px 0; }
   @media print {
     body { padding: 0; }
@@ -32,6 +32,7 @@
 <div class="toolbar">
   <button onclick="window.print()">Print {{ codes | length }} slips</button>
   <span>{{ poll.name }} · one slip per student · each code works once</span>
+  <span id="qr-warn" style="display:none; color:#b00020; font-weight:700;">QR codes didn't load. Check your connection and reload before printing.</span>
 </div>
 
 {% if codes %}
@@ -42,7 +43,7 @@
     <div>
       <div class="poll">{{ poll.name }}</div>
       <div class="code">{{ c.code[:3] }}&#8202;{{ c.code[3:] }}</div>
-      <div class="how">Scan, or go to <span class="url">{{ ballot_url }}</span> and enter this code. Works once.</div>
+      <div class="how">Scan, or go to<br><span class="url">{{ short_url }}</span><br>and type this code. Works once.</div>
     </div>
   </div>
   {% endfor %}
@@ -59,6 +60,7 @@
     });
   } else {
     document.querySelectorAll('.qr').forEach(el => el.style.display = 'none');
+    var w = document.getElementById('qr-warn'); if (w) w.style.display = 'inline';
   }
 </script>
 </body>

@@ -1,13 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Closed — Film RCV{% endblock %}
+{% block body_class %}compact{% endblock %}
 {% block content %}
-<div class="card" style="text-align:center; padding:3rem 2rem;">
-  <div style="font-size:3.5rem; margin-bottom:1rem;">&#128274;</div>
+<div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
   <h2 style="color:var(--text); font-size:1.4rem; margin-bottom:0.5rem;">
-    {% if poll %}{{ poll.name }}{% else %}This Poll{% endif %} is Closed
+    {% if closed_at %}Voting has closed{% else %}Voting isn't open yet{% endif %}
   </h2>
   <p style="color:var(--muted); max-width:380px; margin:0 auto; line-height:1.6;">
-    Voting is not currently open. Check back when your instructor opens the poll.
+    {% if closed_at %}
+      Voting for <strong style="color:var(--text);">{{ poll.name }}</strong> closed at {{ closed_at.strftime('%-I:%M %p') }}.
+      Results will be revealed by the organizer.
+    {% else %}
+      <strong style="color:var(--text);">{{ poll.name if poll else 'This poll' }}</strong> opens when the organizer starts voting.
+      Keep this page and reload it then.
+    {% endif %}
   </p>
 </div>
 {% endblock %}

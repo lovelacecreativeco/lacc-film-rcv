@@ -102,10 +102,10 @@ def _break_tie(tied, previous_rounds, seed):
             pool = narrowed
             if len(pool) == 1:
                 round_no = len(previous_rounds) - back
-                return pool[0], ("tie for last place, broken by fewest votes "
+                return pool[0], ("tie for last place, decided by who had fewer votes "
                                  f"in round {round_no}")
     loser = _draw_lot(pool, seed)
-    return loser, "tie for last place, broken by a drawn lot (fixed seed, reproducible)"
+    return loser, "tie for last place, decided by a random draw that anyone can re-run"
 
 
 def sequential_placements(ballots, film_ids, places=5, seed=0):

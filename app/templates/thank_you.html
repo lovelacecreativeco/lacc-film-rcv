@@ -1,12 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Thank You — Film RCV{% endblock %}
+{% block title %}Ballot In — Film RCV{% endblock %}
+{% block body_class %}compact{% endblock %}
 {% block content %}
-<div class="card" style="text-align:center; padding:3rem 2rem;">
-  <div style="font-size:3.5rem; margin-bottom:1rem;">&#127916;</div>
-  <h2 style="color:var(--text); font-size:1.4rem; margin-bottom:0.75rem;">Ballot Submitted!</h2>
+<div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
+  <div style="width:3.25rem; height:3.25rem; border-radius:50%; background:var(--accent); color:#000; font-size:1.6rem; font-weight:900; line-height:3.25rem; margin:0 auto 1rem;" aria-hidden="true">&#10003;</div>
+  <h2 style="color:var(--text); font-size:1.4rem; margin-bottom:0.6rem;">Your ballot is in</h2>
   <p style="color:var(--muted); max-width:400px; margin:0 auto; line-height:1.6;">
-    Your ranked ballot for <strong style="color:var(--text);">{{ poll.name }}</strong>
-    has been recorded. Results will be reviewed by your instructor after voting closes.
+    It counts for <strong style="color:var(--text);">{{ poll.name }}</strong>.
+    Results are revealed after voting closes.
   </p>
+  {% if receipt %}
+  <div style="margin:1.5rem auto 0; max-width:360px; text-align:left; border:1px solid var(--border); border-radius:8px; padding:0.85rem 1rem; background:var(--bg);">
+    <div style="font-size:0.7rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); margin-bottom:0.5rem;">Your receipt</div>
+    <ol style="margin:0 0 0.6rem 1.2rem; font-size:0.92rem; line-height:1.6;">
+      {% for t in receipt.picks %}<li>{{ t }}</li>{% endfor %}
+    </ol>
+    <div style="font-size:0.78rem; color:var(--muted);">
+      {% if receipt.code %}Code {{ receipt.code[:3] }} {{ receipt.code[3:] }} · {% endif %}{{ receipt.at.strftime('%-I:%M %p') }}
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

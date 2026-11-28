@@ -41,7 +41,7 @@ def test_two_way_tie_is_reproducible_and_explained():
     r1, w1 = run_irv([[A], [B]], [A, B], seed=3)
     r2, w2 = run_irv([[B], [A]], [B, A], seed=3)
     assert w1 == w2
-    assert "lot" in r1[0]["note"]
+    assert "random draw" in r1[0]["note"]
 
 
 def test_lot_not_always_lowest_id():

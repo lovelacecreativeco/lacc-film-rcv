@@ -20,7 +20,7 @@ Self-hosted, Docker-based. No student login required to vote.
 - **Film metadata with color-coded pill chips** — class, professor, semester, and genre displayed on each ballot card
 - **Multi-genre support** — comma-separated in CSV, renders as individual chips
 - **CSV import** — upload your film list in one shot with a downloadable template
-- **Upload order preserved** — films appear on the ballot in the order they were in the CSV
+- **Random film order per ballot** (default) — so no film wins by sitting first on a phone screen; switch to CSV order per poll if you want it
 - **Configurable top-N picks** — set how many picks voters make per poll (default: 5)
 - **Full IRV tabulation** — instant-runoff voting with round-by-round breakdown; one film eliminated per round, ties broken by earlier rounds, then a reproducible drawn lot, and the tie-break is shown
 - **1st–5th place standings** — sequential IRV: find 1st, remove it, run again for 2nd, and so on
@@ -125,14 +125,14 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 
 6. Hand **one slip per person** at the door, as they come in. Never leave the stack on a table, and never post the codes in a chat
 7. Students scan the QR (or open the URL and type the code) and pick their favorite, then second favorite, etc.
-8. Vote in the room, in a short window (for example 5 minutes after the last film), then click **Close Poll**
+8. Vote in the room, in a short window (for example 5 minutes after the last film), then click **Close Poll**. The page shows how many students have the ballot open; they get 90 seconds after Close to send it
 9. Before revealing, check the **Ballots** panel: does the count match the slips handed out and the people in the room? Any burst in the per-minute strip? **Void** what doesn't belong. Voided ballots stay listed and can be restored
 10. Results appear on your admin page — winner, 1st–5th place standings, round-by-round breakdown, and any tie-break explained
 
 ### Revealing results (e.g. at a screening or festival)
 
 11. Click **🎉 Reveal Results to Public** — the public results page goes live (only while the poll is closed; reopening hides it again)
-12. Share or project `/poll/3/results`
+12. On the projector, open **Projector view** (`/poll/<id>/results?show=1`). Press Space to reveal places from last to first. Students can open `/poll/<id>/results` on their phones
 
 To hide the results again, click the same button to toggle off.
 
@@ -150,7 +150,7 @@ The Final Frame,Sam Lee,"Horror, Sci-Fi",Cinema 012,Prof. Patel,Spring 2026
 Festival Entry,Casey Brown,Comedy,Cinema 010,Prof. Nguyen,Spring 2024
 ```
 
-Only `title` is required. All other columns are optional and appear as pill chips on the ballot. Multiple genres can be comma-separated. Films appear on the ballot in the order they appear in the CSV.
+Only `title` is required. All other columns are optional and appear as pill chips on the ballot. Multiple genres can be comma-separated. Films appear in a random order on each ballot unless you switch the poll to upload order.
 
 ---
 
@@ -241,7 +241,8 @@ To clear just the ballots for a specific poll without losing films, use **Clear 
 | `/` | Everyone | Lists all open polls, or redirects if only one is open |
 | `/poll/<id>` | Everyone | Ballot for a specific poll (asks for a code when codes are on) |
 | `/poll/<id>?code=ABC123` | Everyone | Ballot with the code filled in (what the QR on each slip opens) |
-| `/poll/<id>/results` | Everyone (when closed and toggled on) | Public results page for projector display |
+| `/poll/<id>/results` | Everyone (when closed and toggled on) | Public results page |
+| `/poll/<id>/results?show=1` | Everyone (when closed and toggled on) | Projector view: full screen, reveals places one key press at a time |
 | `/admin` | Admin | List of all polls |
 | `/admin/polls/<id>` | Admin | Manage a poll, codes, ballots (void/restore), IRV results |
 | `/admin/polls/<id>/codes/print` | Admin | Printable ballot slips with QR codes |

@@ -72,7 +72,7 @@
   .film-option:hover .pick-icon { border-color: var(--accent2); color: var(--accent2); }
 
   .film-option .film-body { flex: 1; min-width: 0; }
-  .film-option .film-title { font-weight: 700; font-size: 0.95rem; line-height: 1.3; }
+  .film-option .film-title { font-weight: 700; font-size: 1rem; line-height: 1.3; }
   .film-option .film-student { font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
 
   /* ── Summary sidebar (your picks so far) ── */
@@ -144,12 +144,34 @@
   }
   .review-edit:hover { background: #2a1e4a; }
 
+  .film-meta { font-size: 0.76rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.45; }
+  .film-meta .dot { display:inline-block; width:0.55rem; height:0.55rem; border-radius:50%; margin-right:0.3rem; vertical-align:0; }
+  .film-option { min-height: 3.4rem; }
+  .film-option .pick-icon { background: transparent; }
+  .film-option:active .pick-icon, .film-option.chosen .pick-icon { background: var(--accent); border-color: var(--accent); }
+  .step-heading:focus { outline: none; }
+  .btn-step {
+    min-height: 44px; padding: 0 1rem; border-radius: 7px; font: inherit; font-size: 0.86rem; font-weight: 700;
+    background: transparent; color: var(--text); border: 1px solid var(--border); cursor: pointer;
+  }
+  .btn-step.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  .review-item { padding: 0; }
+  .review-row {
+    display:flex; align-items:center; gap:0.85rem; width:100%; min-height: 56px; padding: 0.6rem 0;
+    background:none; border:none; color:inherit; font:inherit; text-align:left; cursor:pointer;
+  }
+  .review-row .review-edit { margin-left:auto; padding:0.5rem 0.6rem; pointer-events:none; }
+  .review-actions .btn { min-height: 44px; }
+  .review-actions .btn-ghost { padding: 0 1rem; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+
   /* ── Already voted ── */
   .voted-banner { text-align: center; padding: 2.5rem 1.5rem; }
   .voted-banner .icon { font-size: 3rem; margin-bottom: 0.75rem; }
 </style>
 {% endblock %}
 
+{% block body_class %}compact{% endblock %}
 {% block content %}
 
 <div style="margin-bottom:1.5rem;">
@@ -160,7 +182,6 @@
 {% if already_voted %}
 <div class="card">
   <div class="voted-banner">
-    <div class="icon">&#9989;</div>
     <h2 style="color:var(--text); margin-bottom:0.5rem;">Already Voted</h2>
     <p style="color:var(--muted);">A ballot has already been submitted from this browser for this poll.</p>
   </div>
@@ -169,7 +190,6 @@
 {% elif not films %}
 <div class="card">
   <div class="voted-banner">
-    <div class="icon">&#127916;</div>
     <h2 style="color:var(--text); margin-bottom:0.5rem;">No Films Yet</h2>
     <p style="color:var(--muted);">No films have been added yet. Check back soon.</p>
   </div>
@@ -190,7 +210,7 @@
   </form>
   {% if voted_here %}
   <p style="font-size:0.78rem; color:var(--muted); margin-top:0.85rem;">
-    A ballot was already sent from this phone. To vote for someone else, enter their own code.
+    This phone already sent a ballot. Lending your phone to a friend? They need their own slip.
   </p>
   {% endif %}
   <p style="font-size:0.78rem; color:var(--muted); margin-top:0.85rem;">No slip? Ask the organizer at the front.</p>
@@ -210,6 +230,7 @@ const FILM_DATA = {
     professor:  {{ (film.professor or '')   | tojson }},
     semester:   {{ (film.semester  or '')   | tojson }},
     genres:     {{ film.genre_list | tojson }},
+    genreRaw:   {{ (film.genre or '') | tojson }},
     classBg:    {{ (film.class_colors.bg     if film.class_colors else '') | tojson }},
     classText:  {{ (film.class_colors.text   if film.class_colors else '') | tojson }},
     classBorder:{{ (film.class_colors.border if film.class_colors else '') | tojson }},
@@ -217,59 +238,49 @@ const FILM_DATA = {
   {% endfor %}
 };
 const TOP_N = {{ top_n }};
+const SHUFFLE = {{ 'true' if poll.shuffle else 'false' }};
+const SHARED = {{ shared_meta | list | tojson }};
+const ORDER_KEY = {{ ('rcv-order-' ~ poll.id ~ '-' ~ code) | tojson }};
 </script>
 
 <form method="POST" action="/poll/{{ poll.id }}/vote" id="ballot-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="ranking" id="ranking-input">
   <input type="hidden" name="code" value="{{ code }}">
 
-  <!-- Step view -->
   <div id="step-view">
     <div class="card" id="step-card">
-
-      <!-- Progress pips -->
       <div class="step-header">
         <div class="step-pip-row" id="pip-row"></div>
         <div class="step-label" id="step-label"></div>
       </div>
-
-      <!-- Picks so far -->
       <div class="picks-so-far" id="picks-so-far" style="display:none;"></div>
-
-      <!-- Step prompt -->
       <div class="step-prompt">
         <div class="pick-num" id="pick-num"></div>
-        <div class="pick-label" id="pick-label"></div>
+        <h2 class="pick-label step-heading" id="pick-label" tabindex="-1" style="margin:0;"></h2>
         <div class="pick-sub" id="pick-sub"></div>
       </div>
-
-      <!-- Film list -->
-      <div id="film-list"></div>
-
-      <!-- Actions -->
+      <div id="film-list" role="list"></div>
       <div class="step-actions">
-        <button type="button" class="btn-skip" id="skip-btn"></button>
+        <button type="button" class="btn-step" id="back-btn"></button>
+        <button type="button" class="btn-step primary" id="done-btn"></button>
       </div>
-
     </div>
   </div>
 
-  <!-- Review view (hidden until all steps done) -->
   <div id="review-view" style="display:none;">
     <div class="card">
-      <h2>Your Picks</h2>
+      <h2 class="step-heading" id="review-heading" tabindex="-1">Your Picks</h2>
       <ul class="review-list" id="review-list"></ul>
-      <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
+      <div class="review-actions" style="display:flex; gap:0.65rem; flex-wrap:wrap;">
         <button type="submit" class="btn btn-primary" id="submit-btn">Submit My Ballot</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="restart-btn">Start Over</button>
+        <button type="button" class="btn btn-ghost" id="restart-btn">Start Over</button>
       </div>
       <p style="font-size:0.78rem; color:var(--muted); margin-top:0.6rem;">
-        {% if poll.require_code %}Code {{ code[:3] }} {{ code[3:] }}. {% endif %}Locked in once submitted.
+        Tap a pick to change it. {% if poll.require_code %}Code {{ code[:3] }} {{ code[3:] }}. {% endif %}Locked in once submitted.
       </p>
     </div>
   </div>
-
 </form>
 
 {% endif %}
@@ -278,230 +289,171 @@ const TOP_N = {{ top_n }};
 {% block scripts %}
 <script>
 (function () {
-  if (typeof FILMS === 'undefined') return; // no films / already voted
+  if (typeof FILMS === 'undefined') return;
 
   const ordinals = ['1st','2nd','3rd','4th','5th','6th','7th','8th','9th','10th'];
-  const pickLabels = [
-    'What\'s your favorite film?',
-    'What\'s your second favorite?',
-    'Third favorite?',
-    'Fourth favorite?',
-    'Fifth favorite?',
-  ];
+  const pickLabels = ["What's your favorite film?", "What's your second favorite?",
+                      'Third favorite?', 'Fourth favorite?', 'Fifth favorite?'];
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  let currentStep = 0;        // 0-based step index
-  let picks       = [];       // array of film IDs in order
+  // Film order: random per ballot (so no film wins by sitting on top), stable while
+  // this student moves between steps.
+  let order = FILMS.slice();
+  if (SHUFFLE) {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(ORDER_KEY) || 'null'); } catch (e) {}
+    if (Array.isArray(saved) && saved.length === FILMS.length && saved.every(id => FILMS.includes(id))) {
+      order = saved;
+    } else {
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      try { sessionStorage.setItem(ORDER_KEY, JSON.stringify(order)); } catch (e) {}
+    }
+  }
+  const maxPicks = Math.min(TOP_N, FILMS.length);
 
-  // ── DOM refs ────────────────────────────────────────────────────────────────
-  const stepView   = document.getElementById('step-view');
-  const reviewView = document.getElementById('review-view');
-  const pipRow     = document.getElementById('pip-row');
-  const stepLabel  = document.getElementById('step-label');
-  const picksSoFar = document.getElementById('picks-so-far');
-  const pickNum    = document.getElementById('pick-num');
-  const pickLabel  = document.getElementById('pick-label');
-  const pickSub    = document.getElementById('pick-sub');
-  const filmList   = document.getElementById('film-list');
-  const skipBtn    = document.getElementById('skip-btn');
-  const reviewList = document.getElementById('review-list');
-  const rankInput  = document.getElementById('ranking-input');
-  const submitBtn  = document.getElementById('submit-btn');
+  let picks   = [];      // film ids, best first
+  let editing = null;    // index of the pick being changed from the review screen
 
-  // One tap sends one ballot, even on slow WiFi.
-  document.getElementById('ballot-form').addEventListener('submit', e => {
+  const $ = id => document.getElementById(id);
+  const stepView = $('step-view'), reviewView = $('review-view');
+  const filmList = $('film-list'), backBtn = $('back-btn'), doneBtn = $('done-btn');
+  const submitBtn = $('submit-btn'), rankInput = $('ranking-input');
+
+  $('ballot-form').addEventListener('submit', e => {
     if (picks.length === 0 || submitBtn.dataset.sent) { e.preventDefault(); return; }
+    rankInput.value = JSON.stringify(picks);
     submitBtn.dataset.sent = '1';
     submitBtn.textContent = 'Sending…';
     submitBtn.style.opacity = '0.6';
   });
 
-  // ── Build pips ───────────────────────────────────────────────────────────────
-  function buildPips() {
-    pipRow.innerHTML = '';
-    for (let i = 0; i < TOP_N; i++) {
-      const pip = document.createElement('div');
-      pip.className = 'step-pip' +
-        (i < currentStep  ? ' done'   : '') +
-        (i === currentStep ? ' active' : '');
-      pipRow.appendChild(pip);
-    }
+  function metaLine(f) {
+    const parts = [];
+    if (f.classLabel && !SHARED.includes('class_label'))
+      parts.push(`<span class="dot" style="background:${f.classBorder}"></span>${escHtml(f.classLabel)}`);
+    if (f.genres.length && !SHARED.includes('genre')) parts.push(escHtml(f.genres.join(', ')));
+    if (f.professor && !SHARED.includes('professor')) parts.push(escHtml(f.professor));
+    if (f.semester && !SHARED.includes('semester')) parts.push(escHtml(f.semester));
+    return parts.length ? `<div class="film-meta">${parts.join(' · ')}</div>` : '';
   }
 
-  // ── Render current step ──────────────────────────────────────────────────────
+  function step() { return editing !== null ? editing : picks.length; }
+
   function renderStep() {
-    buildPips();
+    const s = step();
+    $('pip-row').innerHTML = Array.from({length: maxPicks}, (_, i) =>
+      `<div class="step-pip${i < picks.length && i !== s ? ' done' : ''}${i === s ? ' active' : ''}"></div>`).join('');
+    $('step-label').textContent = `Pick ${s + 1} of ${maxPicks}`;
 
-    stepLabel.textContent = `Step ${currentStep + 1} of ${TOP_N}`;
+    const shown = picks.filter((_, i) => i !== editing);
+    const sofar = $('picks-so-far');
+    sofar.style.display = shown.length ? '' : 'none';
+    sofar.innerHTML = picks.map((id, i) => i === editing ? '' :
+      `<div class="pick-tag ${i === 0 ? 'first-tag' : ''}"><div class="tag-num">${i + 1}</div>
+       <div class="tag-title">${escHtml(FILM_DATA[id].title)}</div></div>`).join('');
 
-    // Picks so far
-    if (picks.length > 0) {
-      picksSoFar.style.display = '';
-      picksSoFar.innerHTML = picks.map((id, i) => {
-        const f = FILM_DATA[id];
-        return `<div class="pick-tag ${i === 0 ? 'first-tag' : ''}">
-          <div class="tag-num">${i + 1}</div>
-          <div class="tag-title">${escHtml(f.title)}</div>
-        </div>`;
-      }).join('');
-    } else {
-      picksSoFar.style.display = 'none';
-    }
+    $('pick-num').textContent = `${(ordinals[s] || (s + 1) + 'th').toUpperCase()} PICK`;
+    $('pick-label').textContent = pickLabels[s] || `Pick ${s + 1}`;
+    $('pick-sub').textContent = editing !== null ? 'Choose a film for this spot. Your other picks stay.'
+      : s === 0 ? 'Tap the film you liked most.' : 'Tap your next favorite, or review your picks.';
 
-    // Prompt
-    const ord = ordinals[currentStep] || `${currentStep + 1}th`;
-    pickNum.textContent  = `${ord.toUpperCase()} PICK`;
-    pickLabel.textContent = pickLabels[currentStep] || `Pick ${currentStep + 1}`;
-    pickSub.textContent  = currentStep === 0
-      ? 'Tap the film you liked most.'
-      : 'Tap your next favorite from the remaining films.';
-
-    // Skip button
-    const remaining = TOP_N - currentStep;
-    skipBtn.textContent = currentStep === 0
-      ? 'Skip — I don\'t want to vote'
-      : `Skip — done picking (${picks.length} picked)`;
-
-    // Film list — exclude already picked
-    const pickedSet = new Set(picks);
+    const taken = new Set(shown);
     filmList.innerHTML = '';
-
-    FILMS.forEach(id => {
-      if (pickedSet.has(id)) return;
-      const f   = FILM_DATA[id];
+    order.forEach(id => {
+      if (taken.has(id)) return;
+      const f = FILM_DATA[id];
       const div = document.createElement('div');
-      div.className  = 'film-option';
-      div.dataset.id = id;
-
-      // Build chips HTML
-      let chipsHtml = '';
-      const hasChips = f.genres.length || f.classLabel || f.professor || f.semester;
-      if (hasChips) {
-        chipsHtml = '<div class="chips" style="margin-top:0.45rem;">';
-        f.genres.forEach(g => {
-          chipsHtml += `<span class="chip chip-genre">${escHtml(g)}</span>`;
-        });
-        if (f.classLabel) {
-          chipsHtml += `<span class="chip" style="background:${f.classBg};color:${f.classText};border-color:${f.classBorder};">${escHtml(f.classLabel)}</span>`;
-        }
-        if (f.professor) {
-          chipsHtml += `<span class="chip chip-professor">${escHtml(f.professor)}</span>`;
-        }
-        if (f.semester) {
-          chipsHtml += `<span class="chip chip-semester">${escHtml(f.semester)}</span>`;
-        }
-        chipsHtml += '</div>';
-      }
-
-      div.innerHTML = `
-        <div class="pick-icon">${currentStep + 1}</div>
-        <div class="film-body">
-          <div class="film-title">${escHtml(f.title)}</div>
-          ${f.student ? `<div class="film-student">${escHtml(f.student)}</div>` : ''}
-          ${chipsHtml}
-        </div>
-      `;
-
-      div.addEventListener('click', () => selectFilm(id));
-      div.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectFilm(id); }
-      });
+      div.className = 'film-option' + (editing !== null && picks[editing] === id ? ' chosen' : '');
       div.setAttribute('role', 'button');
       div.setAttribute('tabindex', '0');
-      div.setAttribute('aria-label', f.title);
-
+      div.setAttribute('aria-label', f.student ? `${f.title} by ${f.student}` : f.title);
+      div.innerHTML = `<div class="pick-icon" aria-hidden="true"></div>
+        <div class="film-body"><div class="film-title">${escHtml(f.title)}</div>
+        ${f.student ? `<div class="film-student">${escHtml(f.student)}</div>` : ''}${metaLine(f)}</div>`;
+      div.addEventListener('click', () => choose(id, div));
+      div.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(id, div); }
+      });
       filmList.appendChild(div);
     });
-  }
 
-  // ── Select a film ────────────────────────────────────────────────────────────
-  function selectFilm(id) {
-    picks.push(id);
-    currentStep++;
-
-    if (currentStep >= TOP_N) {
-      showReview();
+    if (editing !== null) {
+      backBtn.textContent = 'Cancel'; backBtn.style.display = '';
+      doneBtn.style.display = 'none';
     } else {
-      // Animate out and back in
-      const card = document.getElementById('step-card');
-      card.style.transition = 'opacity 0.15s';
-      card.style.opacity = '0';
-      setTimeout(() => {
-        renderStep();
-        card.style.opacity = '1';
-        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 150);
+      backBtn.textContent = '← Back'; backBtn.style.display = picks.length ? '' : 'none';
+      doneBtn.textContent = `I'm done, review ${picks.length === 1 ? 'my pick' : 'my ' + picks.length + ' picks'}`;
+      doneBtn.style.display = picks.length ? '' : 'none';
     }
   }
 
-  // ── Skip / early finish ──────────────────────────────────────────────────────
-  skipBtn.addEventListener('click', () => {
-    if (picks.length === 0) {
-      // truly skipping — just go to empty review
+  function swapTo(fn) {
+    const card = $('step-card');
+    if (reduceMotion) { fn(); focusHeading('pick-label'); return; }
+    card.style.transition = 'opacity 0.15s'; card.style.opacity = '0';
+    setTimeout(() => {
+      fn(); card.style.opacity = '1';
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      focusHeading('pick-label');
+    }, 150);
+  }
+
+  function focusHeading(id) { const h = $(id); if (h) h.focus({ preventScroll: true }); }
+
+  function choose(id, el) {
+    if (el) el.classList.add('chosen');
+    if (editing !== null) {
+      picks[editing] = id; editing = null; showReview(); return;
     }
-    showReview();
+    picks.push(id);
+    if (picks.length >= maxPicks) showReview();
+    else swapTo(renderStep);
+  }
+
+  backBtn.addEventListener('click', () => {
+    if (editing !== null) { editing = null; showReview(); return; }
+    picks.pop(); swapTo(renderStep);
   });
+  doneBtn.addEventListener('click', showReview);
 
-  // ── Review screen ─────────────────────────────────────────────────────────────
   function showReview() {
-    stepView.style.display  = 'none';
+    stepView.style.display = 'none';
     reviewView.style.display = '';
-
-    reviewList.innerHTML = picks.map((id, i) => {
+    const list = $('review-list');
+    list.innerHTML = picks.map((id, i) => {
       const f = FILM_DATA[id];
-      return `<li class="review-item">
+      return `<li class="review-item"><button type="button" class="review-row" data-step="${i}"
+          aria-label="Change pick ${i + 1}: ${escHtml(f.title)}">
         <div class="review-num">${i + 1}</div>
-        <div>
-          <div class="review-title">${escHtml(f.title)}</div>
-          ${f.student ? `<div class="review-student">${escHtml(f.student)}</div>` : ''}
-        </div>
-        <button type="button" class="review-edit" data-step="${i}" aria-label="Edit pick ${i + 1}">
-          Edit
-        </button>
-      </li>`;
+        <div><div class="review-title">${escHtml(f.title)}</div>
+        ${f.student ? `<div class="review-student">${escHtml(f.student)}</div>` : ''}</div>
+        <span class="review-edit">Change</span></button></li>`;
     }).join('');
-
-    // If no picks at all, show a message
-    if (picks.length === 0) {
-      reviewList.innerHTML = `<li style="padding:1rem 0; color:var(--muted); font-size:0.88rem;">
-        No picks yet. Tap Start Over to pick at least one film.
-      </li>`;
-    }
-
+    list.querySelectorAll('.review-row').forEach(btn => btn.addEventListener('click', () => {
+      editing = parseInt(btn.dataset.step, 10);
+      reviewView.style.display = 'none'; stepView.style.display = '';
+      renderStep(); focusHeading('pick-label');
+    }));
     rankInput.value = JSON.stringify(picks);
     submitBtn.disabled = picks.length === 0;
-    submitBtn.style.opacity = picks.length === 0 ? '0.4' : '';
-
-    // Edit buttons — go back to that step
-    reviewList.querySelectorAll('.review-edit').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const step = parseInt(btn.dataset.step, 10);
-        // Truncate picks back to that point
-        picks = picks.slice(0, step);
-        currentStep = step;
-        reviewView.style.display  = 'none';
-        stepView.style.display    = '';
-        renderStep();
-      });
-    });
+    focusHeading('review-heading');
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
   }
 
-  // ── Restart ──────────────────────────────────────────────────────────────────
-  document.getElementById('restart-btn').addEventListener('click', () => {
-    picks       = [];
-    currentStep = 0;
-    reviewView.style.display = 'none';
-    stepView.style.display   = '';
-    renderStep();
+  $('restart-btn').addEventListener('click', () => {
+    picks = []; editing = null;
+    reviewView.style.display = 'none'; stepView.style.display = '';
+    renderStep(); focusHeading('pick-label');
   });
 
-  // ── Helpers ──────────────────────────────────────────────────────────────────
   function escHtml(str) {
-    return String(str)
-      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
-      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
 
-  // ── Init ─────────────────────────────────────────────────────────────────────
   renderStep();
 })();
 </script>

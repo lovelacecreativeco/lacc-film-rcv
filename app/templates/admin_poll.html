@@ -87,6 +87,15 @@
   .ballot-table tr.voided td { opacity:0.45; text-decoration:line-through; }
   .ballot-table tr.voided td:last-child { text-decoration:none; opacity:1; }
   .ballot-table .mono { font-family: ui-monospace, Menlo, monospace; font-size:0.78rem; white-space:nowrap; }
+  @media (max-width: 480px) {
+    .bar-row { flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+    .bar-label { width: 100% !important; white-space: normal !important; }
+  }
+  .checklist { list-style:none; display:flex; flex-direction:column; gap:0.45rem; margin-bottom:1rem; }
+  .checklist li { display:flex; align-items:center; gap:0.6rem; font-size:0.88rem; }
+  .checklist .box { width:1.3rem; height:1.3rem; border-radius:50%; border:2px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:0.7rem; font-weight:900; flex-shrink:0; }
+  .checklist li.done .box { background:var(--success); border-color:var(--success); color:#000; }
+  .checklist li.done span.t { color:var(--muted); }
   .table-wrap { overflow-x:auto; max-height:480px; overflow-y:auto; }
 </style>
 {% endblock %}
@@ -107,59 +116,71 @@
 </nav>
 
 <!-- Status + Controls -->
-<div class="card">
+<div class="card" data-live="status">
   <div class="section-label">Poll Status</div>
   <div style="display:flex; gap:0.65rem; flex-wrap:wrap; align-items:center; margin-bottom:1.25rem;">
     <span class="badge {% if poll.is_open %}badge-open{% else %}badge-closed{% endif %}">
-      {% if poll.is_open %}&#128994; OPEN{% else %}&#128308; CLOSED{% endif %}
+      {% if poll.is_open %}Open{% else %}Closed{% endif %}
     </span>
     <span class="badge badge-purple">{{ ballot_count }} ballot{{ 's' if ballot_count != 1 }}</span>
     {% if voided_count %}<span class="badge badge-closed">{{ voided_count }} voided</span>{% endif %}
-    <span class="badge {% if poll.require_code %}badge-open{% else %}badge-closed{% endif %}">{% if poll.require_code %}&#128273; Codes required{% else %}&#9888; No codes{% endif %}</span>
+    {% if poll.is_open and poll.require_code %}<span class="badge badge-purple">{{ on_ballot }} on the ballot now</span>{% endif %}
+    <span class="badge {% if poll.require_code %}badge-open{% else %}badge-closed{% endif %}">{% if poll.require_code %}Codes required{% else %}No codes{% endif %}</span>
     <span class="badge badge-purple">{{ films | length }} film{{ 's' if films | length != 1 }}</span>
-    <span style="font-size:0.78rem; color:var(--muted);">
-      /poll/{{ poll.id }} &mdash; share this URL with voters
-    </span>
+    <span style="font-size:0.78rem; color:var(--muted);">Ballot link: <code>/poll/{{ poll.id }}</code></span>
   </div>
+
+  {% if not ever_opened %}
+  <ul class="checklist">
+    <li class="{% if films %}done{% endif %}"><span class="box">{% if films %}&#10003;{% else %}1{% endif %}</span><span class="t">Add films ({{ films | length }}) <a href="#add-films" style="color:var(--accent2);">below</a></span></li>
+    {% if poll.require_code %}
+    <li class="{% if code_total %}done{% endif %}"><span class="box">{% if code_total %}&#10003;{% else %}2{% endif %}</span><span class="t">Make one ballot code per voter ({{ code_total }}) <a href="#codes" style="color:var(--accent2);">below</a></span></li>
+    <li class="{% if code_total %}done{% endif %}"><span class="box">{% if code_total %}&#10003;{% else %}3{% endif %}</span><span class="t">Print the slips and hand one to each person at the door</span></li>
+    {% endif %}
+    <li><span class="box">{{ 4 if poll.require_code else 2 }}</span><span class="t">Open the poll when the last film ends</span></li>
+  </ul>
+  {% endif %}
 
   <div class="action-grid">
     {% if poll.is_open %}
-    <form method="POST" action="/admin/polls/{{ poll.id }}/close">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <form method="POST" action="/admin/polls/{{ poll.id }}/close"
+      onsubmit="return confirm({{ ('Close voting now?' ~ ((' ' ~ on_ballot ~ ' student(s) have the ballot open; they get ' ~ grace ~ ' seconds to send it.') if poll.require_code and on_ballot else '')) | tojson }})">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger">Close Poll</button>
     </form>
     {% else %}
     <form method="POST" action="/admin/polls/{{ poll.id }}/open">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn btn-primary">Open Poll</button>
-    </form>
-    <form method="POST" action="/admin/polls/{{ poll.id }}/results/toggle">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn {% if poll.results_visible %}btn-ghost{% else %}btn-secondary{% endif %}">
-        {% if poll.results_visible %}&#128065; Hide Public Results{% else %}&#127880; Reveal Results to Public{% endif %}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-primary" {% if not films or (poll.require_code and code_total == code_used) %}disabled style="opacity:0.45;" title="Add films{% if poll.require_code %} and ballot codes{% endif %} first"{% endif %}>
+        {% if ever_opened %}Reopen Poll{% else %}Open Poll{% endif %}
       </button>
     </form>
-    <a href="/admin/polls/{{ poll.id }}/export/winners" class="btn btn-ghost btn-sm" style="align-self:center;">
-      &#11015; Export Winners CSV
-    </a>
-    {% if poll.results_visible %}
-    <a href="/poll/{{ poll.id }}/results" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">
-      Open Results Page &#8599;
-    </a>
+    {% if ballot_count > 0 %}
+    <form method="POST" action="/admin/polls/{{ poll.id }}/results/toggle">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn {% if poll.results_visible %}btn-ghost{% else %}btn-secondary{% endif %}">
+        {% if poll.results_visible %}Hide Public Results{% else %}Reveal Results to Public{% endif %}
+      </button>
+    </form>
+    <a href="/admin/polls/{{ poll.id }}/export/winners" class="btn btn-ghost btn-sm" style="align-self:center;">Export Winners CSV</a>
     {% endif %}
     {% endif %}
   </div>
 
-  {% if poll.results_visible %}
+  {% if poll.results_visible and not poll.is_open %}
   <div style="margin-top:1rem; padding:0.75rem 1rem; background:var(--bg); border-radius:7px; border:1px solid var(--accent2);">
-    <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--accent2); margin-bottom:0.3rem;">Public Results URL</div>
-    <code style="font-size:0.85rem; color:var(--text); user-select:all;">/poll/{{ poll.id }}/results</code>
+    <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--accent2); margin-bottom:0.4rem;">Public results</div>
+    <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
+      <a href="/poll/{{ poll.id }}/results?show=1" target="_blank" class="btn btn-primary btn-sm">Open projector view &#8599;</a>
+      <a href="/poll/{{ poll.id }}/results" target="_blank" class="btn btn-ghost btn-sm">Phone results page &#8599;</a>
+      <code style="font-size:0.82rem; color:var(--text); user-select:all;">/poll/{{ poll.id }}/results</code>
+    </div>
   </div>
   {% endif %}
 </div>
 
 <!-- Ballot codes -->
-<div class="card" id="codes">
+<div class="card" id="codes" data-live="codes">
   <div class="section-label">Ballot Codes</div>
   {% if poll.require_code %}
   <p style="font-size:0.83rem; color:var(--muted); margin-bottom:1rem; line-height:1.55;">
@@ -178,7 +199,7 @@
       <button class="btn btn-secondary btn-sm">Generate codes</button>
     </form>
     {% if code_total - code_used > 0 %}
-    <a href="/admin/polls/{{ poll.id }}/codes/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">&#128424; Print unused slips &#8599;</a>
+    <a href="/admin/polls/{{ poll.id }}/codes/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">Print unused slips &#8599;</a>
     <form method="POST" action="/admin/polls/{{ poll.id }}/codes/unused/delete"
       onsubmit="return confirm('Delete all unused codes? Slips already handed out will stop working.')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -188,11 +209,19 @@
   </div>
   {% else %}
   <div class="warn-box">
-    &#9888; Codes are off. Anyone with the link can vote once <em>per browser</em>.
+    Codes are off. Anyone with the link can vote once <em>per browser</em>.
     A private window, a cleared cookie or a second phone counts as a new voter.
   </div>
   {% endif %}
+  <div style="font-size:0.83rem; color:var(--muted); margin-top:1rem; line-height:1.55;">
+    Film order: <strong style="color:var(--text);">{% if poll.shuffle %}random on each ballot{% else %}upload order on every ballot{% endif %}</strong>.
+    {% if not poll.shuffle %}The first films on the list get seen most on a phone.{% endif %}
+  </div>
   {% if not poll.is_open %}
+  <form method="POST" action="/admin/polls/{{ poll.id }}/shuffle" style="margin-top:0.5rem; display:inline-block;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-ghost btn-sm">{% if poll.shuffle %}Use upload order{% else %}Shuffle film order{% endif %}</button>
+  </form>
   <form method="POST" action="/admin/polls/{{ poll.id }}/codes/require" style="margin-top:0.85rem;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn btn-ghost btn-sm">{% if poll.require_code %}Turn codes off{% else %}Require ballot codes{% endif %}</button>
@@ -209,7 +238,6 @@
 
   {% if winner %}
   <div class="winner-banner">
-    <div class="trophy">&#127942;</div>
     <div class="winner-lbl">Winner by Ranked Choice Vote</div>
     <div class="winner-name">{{ winner }}</div>
   </div>
@@ -218,7 +246,7 @@
   {% if placements %}
   <div style="margin-bottom:1.25rem;">
     <div class="section-label" style="margin-bottom:0.65rem;">Final Standings</div>
-    {% set place_icons = ['🥇','🥈','🥉','4️⃣','5️⃣'] %}
+    
     {% set place_labels = ['1st Place','2nd Place','3rd Place','4th Place','5th Place'] %}
     {% for p in placements %}
     <div style="
@@ -228,7 +256,7 @@
       {% if loop.last %}border-bottom:none;{% endif %}
     ">
       <div style="font-size:1.5rem; flex-shrink:0; width:2rem; text-align:center;">
-        {{ place_icons[loop.index0] if loop.index0 < 5 else '' }}
+        {{ p.place }}
       </div>
       <div style="flex-shrink:0; width:5rem;">
         <span style="
@@ -255,7 +283,7 @@
 
   {% for p in placements %}
   {% set place_labels = ['1st Place Election','2nd Place Election','3rd Place Election','4th Place Election','5th Place Election'] %}
-  {% set place_icons  = ['🥇','🥈','🥉','4️⃣','5️⃣'] %}
+  
 
   <div style="margin-bottom:1.5rem;">
     <div style="
@@ -263,7 +291,7 @@
       margin-bottom:0.85rem; padding-bottom:0.6rem;
       border-bottom:1px solid var(--border);
     ">
-      <span style="font-size:1.1rem;">{{ place_icons[loop.index0] if loop.index0 < 5 else '' }}</span>
+      
       <span style="font-size:0.78rem; font-weight:800; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted);">
         {{ place_labels[loop.index0] if loop.index0 < 5 else 'Election ' + loop.index|string }}
       </span>
@@ -274,11 +302,11 @@
     <div style="margin-bottom:0.85rem;">
       <div class="round-header">
         <span class="round-num">Round {{ loop.index }}</span>
-        {% if round.winner %}&#127942; {{ round.winner }} wins!
+        {% if round.winner %}{{ round.winner }} wins
         {% elif round.eliminated %}Eliminated: {{ round.eliminated | join(", ") }}
         {% else %}Tally{% endif %}
       </div>
-{% if round.note %}<div style="font-size:0.75rem; color:var(--muted); margin:0.15rem 0 0.4rem;">&#9878; {{ round.note | capitalize }}</div>{% endif %}
+{% if round.note %}<div style="font-size:0.75rem; color:var(--muted); margin:0.15rem 0 0.4rem;">{{ round.note | capitalize }}</div>{% endif %}
 
       {% set total = round.total if round.total > 0 else 1 %}
       {% for row in round.rows %}
@@ -316,14 +344,15 @@
 
   {% endif %}
 </div>
-{% elif not poll.is_open and ballot_count == 0 %}
+{% elif not poll.is_open and ballot_count == 0 and ever_opened %}
 <div class="card" style="text-align:center; color:var(--muted); padding:1.25rem;">
   No ballots have been submitted yet.
 </div>
 {% endif %}
 
 <!-- Ballots -->
-<div class="card" id="ballots">
+{% if ever_opened %}
+<div class="card" id="ballots" data-live="ballots">
   <div class="section-label">Ballots ({{ ballot_count }} counted{% if voided_count %}, {{ voided_count }} voided{% endif %})</div>
   {% if ballot_rows %}
   <p style="font-size:0.8rem; color:var(--muted); margin-bottom:0.75rem; line-height:1.5;">
@@ -358,14 +387,15 @@
     </tbody>
   </table>
   </div>
-  <a href="/admin/polls/{{ poll.id }}/ballots/export" class="btn btn-ghost btn-sm" style="margin-top:0.75rem;">&#11015; Export all ballots CSV</a>
+  <a href="/admin/polls/{{ poll.id }}/ballots/export" class="btn btn-ghost btn-sm" style="margin-top:0.75rem;">Export all ballots CSV</a>
   {% else %}
   <p style="font-size:0.83rem; color:var(--muted);">No ballots yet.</p>
   {% endif %}
 </div>
+{% endif %}
 
 <!-- Add Film Manually -->
-<div class="card">
+<div class="card" id="add-films">
   <div class="section-label">Add Film Manually</div>
   <form method="POST" action="/admin/polls/{{ poll.id }}/films/add">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -416,7 +446,6 @@
     enctype="multipart/form-data" id="csv-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="upload-zone" id="upload-zone">
-      <div class="icon">&#128196;</div>
       <p>Click to choose a .csv file, or drag one here</p>
       <div id="csv-filename"></div>
       <input type="file" name="csv_file" id="csv-file" accept=".csv" style="display:none;" required>
@@ -424,7 +453,7 @@
     <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
       <button type="submit" class="btn btn-secondary">Upload &amp; Import</button>
       <a href="/admin/films/template" class="btn btn-ghost btn-sm" style="align-self:center;">
-        &#11015; Download Template
+        Download Template
       </a>
     </div>
   </form>
@@ -527,6 +556,24 @@
 {% endblock %}
 
 {% block scripts %}
+{% if poll.is_open %}
+<script>
+// Keep counts and the ballot list current while voting is open, without
+// reloading the page (so a half-typed form isn't lost).
+setInterval(async () => {
+  try {
+    const r = await fetch(location.pathname, { headers: { 'X-Live': '1' }, cache: 'no-store' });
+    if (!r.ok || r.redirected) return;
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    document.querySelectorAll('[data-live]').forEach(el => {
+      if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+      const fresh = doc.querySelector(`[data-live="${el.dataset.live}"]`);
+      if (fresh) el.replaceWith(fresh);
+    });
+  } catch (e) {}
+}, 8000);
+</script>
+{% endif %}
 <script>
   const zone  = document.getElementById('upload-zone');
   const input = document.getElementById('csv-file');

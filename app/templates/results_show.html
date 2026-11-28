@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{{ poll.name }} — Results{% endblock %}
+{% block body_class %}compact show{% endblock %}
+
+{% block head %}
+<style>
+  body.show { padding: 2vh 4vw; }
+  body.show .container { max-width: none; min-height: 92vh; display: flex; flex-direction: column; }
+  body.show footer { display: none; }
+  body.show .flash-messages { display: none; }
+  .show-head { text-align: center; margin-bottom: 4vh; }
+  .show-head .eyebrow { font-size: clamp(0.9rem, 1.4vw, 1.4rem); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .show-head h1 { font-size: clamp(2rem, 4.2vw, 4.5rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; margin-top: 0.6vh; }
+  .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2.2vh; max-width: 1500px; width: 100%; margin: 0 auto; }
+  .place {
+    display: grid; grid-template-columns: clamp(4rem, 8vw, 9rem) 1fr; align-items: center;
+    border-top: 1px solid var(--border); padding-top: 2.2vh;
+    opacity: 0; transform: translateY(1.5vh); transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  .place.on { opacity: 1; transform: none; }
+  .place .n { font-size: clamp(2.5rem, 6vw, 7rem); font-weight: 900; color: var(--muted); line-height: 1; font-variant-numeric: tabular-nums; }
+  .place .t { font-size: clamp(1.6rem, 3.4vw, 3.8rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+  .place .s { font-size: clamp(1rem, 1.8vw, 2rem); color: var(--muted); margin-top: 0.6vh; }
+  .place.first { border-top: 2px solid var(--accent); }
+  .place.first .n, .place.first .t { color: var(--accent); }
+  .place.first .t { font-size: clamp(2.2rem, 5vw, 5.6rem); }
+  .hint { text-align: center; color: var(--muted); font-size: clamp(0.8rem, 1vw, 1rem); margin-top: 3vh; }
+  .hint kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.4rem; font-family: inherit; }
+  @media (prefers-reduced-motion: reduce) { .place { transition: none; transform: none; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="show-head">
+  <div class="eyebrow">Ranked choice results · {{ ballot_count }} ballots</div>
+  <h1>{{ poll.name }}</h1>
+</div>
+
+{% if placements %}
+<div class="stage" id="stage">
+  {% for p in placements %}
+  <div class="place {% if p.place == 1 %}first{% endif %}" data-place="{{ p.place }}">
+    <div class="n">{{ p.place }}</div>
+    <div>
+      <div class="t">{{ p.films[0] }}</div>
+      {% if p.students[0] %}<div class="s">{{ p.students[0] }}</div>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<div class="hint" id="hint">Press <kbd>Space</kbd> or click to reveal the next place, from last to first. <kbd>Backspace</kbd> goes back.</div>
+{% else %}
+<p class="hint">No ballots were counted.</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const places = Array.from(document.querySelectorAll('.place')).sort((a, b) => b.dataset.place - a.dataset.place);
+  if (!places.length) return;
+  let shown = 0;
+  const hint = document.getElementById('hint');
+  function draw() {
+    places.forEach((el, i) => el.classList.toggle('on', i < shown));
+    hint.style.visibility = shown >= places.length ? 'hidden' : 'visible';
+  }
+  function next() { if (shown < places.length) { shown++; draw(); } }
+  function back() { if (shown > 0) { shown--; draw(); } }
+  document.addEventListener('keydown', e => {
+    if ([' ', 'ArrowRight', 'ArrowDown', 'Enter', 'PageDown'].includes(e.key)) { e.preventDefault(); next(); }
+    if (['Backspace', 'ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); back(); }
+  });
+  document.addEventListener('click', next);
+  draw();
+})();
+</script>
+{% endblock %}

@@ -147,6 +147,12 @@
     border-radius: 3px; padding: 0.08rem 0.35rem; font-size: 0.68rem; font-weight: 700;
     margin-left: 0.3rem; vertical-align: middle;
   }
+  .standing-medal { font-size: 1.6rem !important; font-weight: 900; color: var(--accent); width: 2.2rem; text-align: center; font-variant-numeric: tabular-nums; }
+  .results-title { font-size: 2rem; }
+  @media (max-width: 480px) {
+    .bar-row { flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+    .bar-label { width: 100% !important; white-space: normal !important; }
+  }
 </style>
 {% endblock %}
 
@@ -154,8 +160,8 @@
 
 <!-- Hero -->
 <div class="results-hero">
-  <div class="results-poll-name">{{ poll.name }}</div>
-  <div class="results-title">Results</div>
+  <div class="results-poll-name">Results</div>
+  <h1 class="results-title">{{ poll.name }}</h1>
   <div class="results-stats">
     <div class="results-stat">
       <div class="num">{{ ballot_count }}</div>
@@ -165,30 +171,18 @@
       <div class="num">{{ film_count }}</div>
       <div class="lbl">Films</div>
     </div>
-    <div class="results-stat">
-      <div class="num">{{ rounds | length }}</div>
-      <div class="lbl">Rounds</div>
-    </div>
   </div>
 </div>
 
-<!-- Winner -->
-{% if winner %}
-<div class="winner-block">
-  <div class="winner-trophy">&#127942;</div>
-  <div class="winner-eyebrow">Winner by Ranked Choice Vote</div>
-  <div class="winner-name">{{ winner }}</div>
-</div>
-{% endif %}
 
 <!-- Standings -->
 {% if placements %}
 <div class="standings">
-  {% set medals = ['🥇','🥈','🥉','4️⃣','5️⃣'] %}
+  
   {% set place_labels = ['1st Place','2nd Place','3rd Place','4th Place','5th Place'] %}
   {% for p in placements %}
   <div class="standing-row place-{{ p.place }}">
-    <div class="standing-medal">{{ medals[loop.index0] if loop.index0 < 5 else '' }}</div>
+    <div class="standing-medal">{{ p.place }}</div>
     <div class="standing-place">{{ place_labels[loop.index0] if loop.index0 < 5 else p.place|string + 'th' }}</div>
     <div>
       {% for title in p.films %}
@@ -207,12 +201,12 @@
 {% if placements %}
 <div class="card">
   <button class="rounds-toggle" id="rounds-toggle" onclick="toggleRounds()">
-    &#9654; Show Round-by-Round Breakdown
+    Show how the votes were counted
   </button>
 
   <div id="rounds-detail">
     {% set place_labels = ['1st Place Election','2nd Place Election','3rd Place Election','4th Place Election','5th Place Election'] %}
-    {% set place_icons  = ['🥇','🥈','🥉','4️⃣','5️⃣'] %}
+    
 
     {% for p in placements %}
     <div style="margin-bottom:1.5rem;">
@@ -222,7 +216,7 @@
         margin-bottom:0.85rem; padding-bottom:0.6rem;
         border-bottom:1px solid var(--border);
       ">
-        <span style="font-size:1.1rem;">{{ place_icons[loop.index0] if loop.index0 < 5 else '' }}</span>
+        
         <span style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted);">
           {{ place_labels[loop.index0] if loop.index0 < 5 else 'Election ' + loop.index|string }}
         </span>
@@ -233,11 +227,11 @@
       <div class="round-card">
         <div class="round-header">
           <span class="round-num">Round {{ loop.index }}</span>
-          {% if round.winner %}&#127942; {{ round.winner }} wins!
+          {% if round.winner %}{{ round.winner }} wins
           {% elif round.eliminated %}Eliminated: {{ round.eliminated | join(", ") }}
           {% else %}Tally{% endif %}
         </div>
-{% if round.note %}<div style="font-size:0.75rem; color:var(--muted); margin:0.15rem 0 0.4rem;">&#9878; {{ round.note | capitalize }}</div>{% endif %}
+{% if round.note %}<div style="font-size:0.75rem; color:var(--muted); margin:0.15rem 0 0.4rem;">{{ round.note | capitalize }}</div>{% endif %}
 
         {% set total = round.total if round.total > 0 else 1 %}
         {% for row in round.rows %}
@@ -283,7 +277,7 @@ function toggleRounds() {
   const detail = document.getElementById('rounds-detail');
   const btn    = document.getElementById('rounds-toggle');
   const open   = detail.classList.toggle('open');
-  btn.textContent = (open ? '▼' : '▶') + ' ' + (open ? 'Hide' : 'Show') + ' Round-by-Round Breakdown';
+  btn.textContent = open ? 'Hide the count' : 'Show how the votes were counted';
 }
 </script>
 {% endblock %}

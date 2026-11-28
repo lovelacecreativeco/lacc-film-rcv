@@ -13,7 +13,7 @@ def fresh_db():
     with app.app_context():
         db.drop_all()
         rcv.upgrade_schema()
-    for lim in (rcv.login_fail_ip, rcv.login_fail_global, rcv.bad_code_ip):
+    for lim in (rcv.login_fail_ip, rcv.bad_code_ip):
         lim.hits.clear()
     yield
 
@@ -172,7 +172,7 @@ def test_results_hidden_while_open():
     with app.app_context():
         p = db.session.get(Poll, pid); p.results_visible = True; db.session.commit()
     html = app.test_client().get(f"/poll/{pid}/results").get_data(as_text=True)
-    assert "is Closed" in html
+    assert "Show how the votes were counted" not in html and "Voting" in html
 
 
 def test_open_resets_results_visible():
@@ -233,3 +233,77 @@ def test_refuses_default_secrets(monkeypatch):
     r = subprocess.run([sys.executable, "-c", "import app"], cwd=os.path.dirname(rcv.__file__),
                        env=env, capture_output=True, text=True)
     assert r.returncode != 0 and "SECRET_KEY" in r.stderr
+
+
+# ── Round 2: honest students must not see errors ─────────────────────────────
+
+def test_back_after_vote_shows_receipt_not_error():
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    cast(pid, [ids[0], ids[1]], code=codes[0], client=phone)
+    html = phone.get(f"/poll/{pid}?code={codes[0]}").get_data(as_text=True)
+    assert "Your ballot is in" in html and "already used" not in html
+    assert "A" in html and codes[0][:3] in html
+
+
+def test_used_code_on_another_phone_is_still_refused():
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[0]], code=codes[0])
+    html = app.test_client().get(f"/poll/{pid}?code={codes[0]}").get_data(as_text=True)
+    assert "already used" in html
+
+
+def test_double_submit_lands_on_thanks():
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    tok = csrf_from(phone, f"/poll/{pid}?code={codes[0]}")
+    data = {"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]}
+    assert phone.post(f"/poll/{pid}/vote", data=data).headers["Location"].endswith("/thanks")
+    assert phone.post(f"/poll/{pid}/vote", data=data).headers["Location"].endswith("/thanks")
+    assert counted(pid) == 1
+
+
+def test_ballot_open_at_close_gets_grace_period():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    tok = csrf_from(phone, f"/poll/{pid}?code={codes[0]}")          # opened before close
+    c.post(f"/admin/polls/{pid}/close", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
+    r = phone.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]})
+    assert r.headers["Location"].endswith("/thanks")
+    # a code first opened after close gets nothing
+    late = app.test_client()
+    tok2 = csrf_from(late, f"/poll/{pid}?code={codes[1]}", required=False)
+    r2 = late.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok2, "code": codes[1]})
+    assert not r2.headers["Location"].endswith("/thanks")
+    assert counted(pid) == 1
+
+
+def test_grace_period_expires():
+    from datetime import datetime, timedelta
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    tok = csrf_from(phone, f"/poll/{pid}?code={codes[0]}")
+    with app.app_context():
+        p = db.session.get(Poll, pid); p.is_open = False
+        p.closed_at = datetime.utcnow() - timedelta(seconds=rcv.GRACE_SECONDS + 5); db.session.commit()
+    r = phone.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]})
+    assert not r.headers["Location"].endswith("/thanks")
+
+
+def test_projector_view_renders_places():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    cast(pid, [ids[2]], code=codes[0]); cast(pid, [ids[2]], code=codes[1])
+    with app.app_context():
+        p = db.session.get(Poll, pid); p.is_open = False; p.results_visible = True; db.session.commit()
+    html = app.test_client().get(f"/poll/{pid}/results?show=1").get_data(as_text=True)
+    assert 'data-place="1"' in html and ">C<" in html
+
+
+def test_ballot_copy_never_invites_voting_for_others():
+    pid, ids, codes = make_poll()
+    phone = app.test_client()
+    cast(pid, [ids[0]], code=codes[0], client=phone)
+    html = phone.get(f"/poll/{pid}").get_data(as_text=True)
+    assert "vote for someone else" not in html.lower()

@@ -32,6 +32,12 @@
     }
 
     .container { max-width: 780px; margin: 0 auto; }
+    body.compact { padding-top: 1rem; }
+    body.compact header { margin-bottom: 1.25rem; }
+    body.compact .header-tagline { display: none; }
+    body.compact .header-logo-svg, body.compact .header-logo-svg svg { width: 36px; height: 36px; }
+    body.compact .header-title { font-size: 0.98rem; }
+    @media (max-width: 480px) { body { padding-left: 1rem; padding-right: 1rem; } .card { padding: 1.1rem; } }
 
     header { text-align: center; margin-bottom: 2.5rem; }
 
@@ -89,7 +95,7 @@
     .btn:hover { opacity: 0.82; }
     .btn-primary   { background: var(--accent);  color: #000; }
     .btn-secondary { background: var(--accent2); color: #fff; }
-    .btn-danger    { background: var(--error);   color: #fff; }
+    .btn-danger    { background: #c62828;        color: #fff; }
     .btn-ghost     { background: transparent; border: 1px solid var(--border); color: var(--text); }
     .btn-sm        { padding: 0.3rem 0.8rem; font-size: 0.78rem; }
 
@@ -159,7 +165,7 @@
   </style>
   {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
 <div class="container">
   <header>
     <div class="header-inner">

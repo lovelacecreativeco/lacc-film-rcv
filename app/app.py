@@ -8,7 +8,7 @@ import uuid
 import io
 import secrets
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from functools import wraps
 
@@ -121,6 +121,8 @@ class Poll(db.Model):
     is_open         = db.Column(db.Boolean, default=False)
     results_visible = db.Column(db.Boolean, default=False)
     require_code    = db.Column(db.Boolean, default=True, nullable=False)
+    shuffle         = db.Column(db.Boolean, default=True, nullable=False)   # random film order per ballot
+    closed_at       = db.Column(db.DateTime, nullable=True)
     top_n           = db.Column(db.Integer, default=5)
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
     films           = db.relationship("Film",       backref="poll", lazy=True, cascade="all, delete-orphan")
@@ -147,6 +149,7 @@ class BallotCode(db.Model):
     poll_id    = db.Column(db.Integer, db.ForeignKey("poll.id"), nullable=False)
     code       = db.Column(db.String(16), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    opened_at  = db.Column(db.DateTime, nullable=True)   # first time the ballot was loaded with it
     used_at    = db.Column(db.DateTime, nullable=True)
     __table_args__ = (db.UniqueConstraint("poll_id", "code"),)
 
@@ -171,6 +174,9 @@ class Ballot(db.Model):
 _COLUMN_UPGRADES = [
     # existing polls keep the old cookie-only behaviour until the admin turns codes on
     ("poll",   "require_code", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("poll",   "shuffle",      "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("poll",   "closed_at",    "TIMESTAMP"),
+    ("ballot_code", "opened_at", "TIMESTAMP"),
     ("ballot", "code_id",      "INTEGER"),
     ("ballot", "voided",       "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("ballot", "voided_at",    "TIMESTAMP"),
@@ -230,8 +236,9 @@ class RateLimiter:
         self.hits[key].append(time.monotonic())
 
 
-login_fail_ip     = RateLimiter(5, 600)     # 5 wrong passwords per IP per 10 min
-login_fail_global = RateLimiter(50, 600)    # and 50 overall, in case IPs are faked
+# Per IP only. A global cap would let anyone on the school WiFi lock the admin out.
+# With a 10+ character password, 5 tries per IP per 10 minutes makes guessing hopeless.
+login_fail_ip     = RateLimiter(5, 600)
 bad_code_ip       = RateLimiter(30, 600)    # wrong ballot codes per IP (school WiFi is one IP)
 
 
@@ -264,6 +271,38 @@ def voter_cookie(poll_id):
     return tok if _UUID_RE.match(tok) else None
 
 
+GRACE_SECONDS = 90   # ballots already on screen when the poll closes still count
+
+
+def in_grace(poll, bc):
+    """A student who loaded the ballot before Close may still submit for a short while."""
+    if poll.is_open:
+        return True
+    if not (poll.require_code and poll.closed_at and bc and bc.opened_at):
+        return False
+    return bc.opened_at <= poll.closed_at and \
+        (datetime.utcnow() - poll.closed_at).total_seconds() <= GRACE_SECONDS
+
+
+def remember_receipt(poll_id, code, picks):
+    receipts = session.get("receipts", {})
+    mine = receipts.get(str(poll_id), [])
+    mine = (mine + [{"code": code, "at": datetime.utcnow().isoformat(), "picks": picks}])[-5:]
+    receipts[str(poll_id)] = mine
+    session["receipts"] = receipts
+
+
+def receipt_for(poll_id, code=None):
+    mine = session.get("receipts", {}).get(str(poll_id), [])
+    if code:
+        mine = [r for r in mine if r["code"] == code]
+    if not mine:
+        return None
+    r = dict(mine[-1])
+    r["at"] = local_time(datetime.fromisoformat(r["at"]))
+    return r
+
+
 # ── Tally helpers ─────────────────────────────────────────────────────────────
 
 def counted_rankings(poll_id):
@@ -287,6 +326,7 @@ def compute_results(poll, films):
     """Tally for display. Returns (placements, primary_rounds, winner_label)."""
     labels   = film_labels(films)
     students = {f.id: f.student or "" for f in films}
+    titles   = {f.id: f.title for f in films}
     raw      = sequential_placements(counted_rankings(poll.id), [f.id for f in films],
                                      places=5, seed=poll.id)
 
@@ -307,7 +347,8 @@ def compute_results(poll, films):
         "place": p["place"],
         "film_id": p["film_id"],
         "films": [labels[p["film_id"]]],
-        "students": [students[p["film_id"]]],
+        # the label already names the student when two films share a title
+        "students": [students[p["film_id"]] if labels[p["film_id"]] == titles[p["film_id"]] else ""],
         "rounds": [show_round(r) for r in p["rounds"]],
     } for p in raw]
     primary = placements[0]["rounds"] if placements else []
@@ -330,6 +371,17 @@ def enrich_films(films):
     return films
 
 
+def shared_meta(films):
+    """Fields that are the same on every film (e.g. one semester). Hidden on the ballot."""
+    out = set()
+    if len(films) > 1:
+        for attr in ("class_label", "professor", "semester", "genre"):
+            vals = {(getattr(f, attr) or "") for f in films}
+            if len(vals) == 1:
+                out.add(attr)
+    return out
+
+
 def poll_films(poll_id):
     return Film.query.filter_by(poll_id=poll_id).order_by(Film.sort_order, Film.id).all()
 
@@ -339,6 +391,11 @@ def refuse_while_open(poll, what):
         flash(f"Close the poll before {what}. Changing it mid-vote gives students different ballots.", "error")
         return redirect(url_for("admin_poll", poll_id=poll.id))
     return None
+
+
+def closed_page(poll):
+    closed_at = local_time(poll.closed_at) if poll.closed_at and not poll.is_open else None
+    return render_template("closed.html", poll=poll, closed_at=closed_at)
 
 
 # ── Public: poll listing ──────────────────────────────────────────────────────
@@ -359,7 +416,10 @@ def ballot(poll_id):
     if not poll.is_open:
         if poll.results_visible:
             return redirect(url_for("public_results", poll_id=poll_id))
-        return render_template("closed.html", poll=poll)
+        mine = receipt_for(poll_id, normalize_code(request.args.get("code")) or None)
+        if mine:
+            return render_template("thank_you.html", poll=poll, receipt=mine)
+        return closed_page(poll)
 
     token = voter_cookie(poll_id)
     voted_here = bool(token and Ballot.query.filter_by(poll_id=poll_id, voter_token=token).first())
@@ -368,19 +428,28 @@ def ballot(poll_id):
     if poll.require_code:
         code = normalize_code(request.args.get("code"))
         if code:
+            # Back button after voting: this phone used this code, so show the receipt.
+            mine = receipt_for(poll_id, code)
+            if mine:
+                return render_template("thank_you.html", poll=poll, receipt=mine)
             bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first()
             if bc is None:
                 code_error = "That code isn't valid for this poll. Check it against your slip."
                 code = ""
             elif bc.used_at is not None:
-                code_error = "That code has already been used. Each code works once."
+                code_error = ("That code was already used to vote. Each code works once. "
+                              "If this is your slip and you didn't vote, tell the organizer.")
                 code = ""
+            elif bc.opened_at is None:
+                bc.opened_at = datetime.utcnow()
+                db.session.commit()
 
     films = enrich_films(poll_films(poll_id))
     return render_template(
         "ballot.html", poll=poll, films=films, top_n=poll.top_n,
         already_voted=voted_here and not poll.require_code,
         voted_here=voted_here, code=code, code_error=code_error,
+        shared_meta=shared_meta(films),
     )
 
 
@@ -391,10 +460,13 @@ def public_results(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     # Never show a live tally: results are public only once the poll is closed.
     if poll.is_open or not poll.results_visible:
-        return render_template("closed.html", poll=poll)
+        return closed_page(poll)
 
     films = poll_films(poll_id)
     placements, rounds, winner = compute_results(poll, films)
+    if request.args.get("show"):
+        return render_template("results_show.html", poll=poll, placements=placements,
+                               ballot_count=Ballot.query.filter_by(poll_id=poll_id, voided=False).count())
     return render_template(
         "public_results.html",
         poll=poll, rounds=rounds, winner=winner, placements=placements,
@@ -406,11 +478,13 @@ def public_results(poll_id):
 @app.route("/poll/<int:poll_id>/vote", methods=["POST"])
 def vote(poll_id):
     poll = Poll.query.get_or_404(poll_id)
-    if not poll.is_open:
-        flash("This poll is not open.", "error")
-        return redirect(url_for("ballot", poll_id=poll_id))
-
     code = normalize_code(request.form.get("code"))
+    if not poll.is_open:
+        bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first() if code else None
+        if not in_grace(poll, bc):
+            flash("Voting closed before this ballot was sent.", "error")
+            return redirect(url_for("ballot", poll_id=poll_id))
+
     back = redirect(url_for("ballot", poll_id=poll_id, code=code or None))
 
     try:
@@ -436,6 +510,8 @@ def vote(poll_id):
                    .update({"used_at": now}, synchronize_session=False))
         if claimed != 1:
             db.session.rollback()
+            if receipt_for(poll_id, code):          # double tap: the first submit counted
+                return redirect(url_for("thank_you", poll_id=poll_id))
             bad_code_ip.hit(ip)
             flash("That code isn't valid or has already been used. Each code works once.", "error")
             return redirect(url_for("ballot", poll_id=poll_id))
@@ -456,6 +532,8 @@ def vote(poll_id):
         flash("A ballot has already been submitted from this browser.", "error")
         return redirect(url_for("ballot", poll_id=poll_id))
 
+    labels = film_labels(poll_films(poll_id))
+    remember_receipt(poll_id, code if poll.require_code else "", [labels[f] for f in ranking])
     resp = make_response(redirect(url_for("thank_you", poll_id=poll_id)))
     resp.set_cookie(cookie_name(poll_id), token, max_age=COOKIE_MAX_AGE,
                     httponly=True, samesite="Lax", secure=COOKIE_SECURE)
@@ -465,7 +543,7 @@ def vote(poll_id):
 @app.route("/poll/<int:poll_id>/thanks")
 def thank_you(poll_id):
     poll = Poll.query.get_or_404(poll_id)
-    return render_template("thank_you.html", poll=poll)
+    return render_template("thank_you.html", poll=poll, receipt=receipt_for(poll_id))
 
 
 # ── Admin auth ────────────────────────────────────────────────────────────────
@@ -483,7 +561,7 @@ def admin_required(f):
 def admin_login():
     if request.method == "POST":
         ip = client_ip()
-        if login_fail_ip.blocked(ip) or login_fail_global.blocked("all"):
+        if login_fail_ip.blocked(ip):
             flash("Too many wrong passwords. Wait 10 minutes and try again.", "error")
             return render_template("admin_login.html"), 429
         if ADMIN_PASSWORD and hmac.compare_digest(
@@ -492,7 +570,6 @@ def admin_login():
             session["admin_logged_in"] = True
             return redirect(url_for("admin_home"))
         login_fail_ip.hit(ip)
-        login_fail_global.hit("all")
         flash("Incorrect password.", "error")
     return render_template("admin_login.html")
 
@@ -531,7 +608,8 @@ def admin_create_poll():
         flash("Poll name is required.", "error")
         return redirect(url_for("admin_home"))
     poll = Poll(name=name, description=desc, top_n=_read_top_n(),
-                require_code=request.form.get("require_code") == "1")
+                require_code=request.form.get("require_code") == "1",
+                shuffle=request.form.get("shuffle") == "1")
     db.session.add(poll)
     db.session.commit()
     flash(f'Poll "{name}" created.', "success")
@@ -579,6 +657,10 @@ def admin_poll(poll_id):
 
     code_total = BallotCode.query.filter_by(poll_id=poll_id).count()
     code_used  = BallotCode.query.filter(BallotCode.poll_id == poll_id, BallotCode.used_at.isnot(None)).count()
+    recent     = datetime.utcnow() - timedelta(minutes=15)
+    on_ballot  = BallotCode.query.filter(BallotCode.poll_id == poll_id, BallotCode.used_at.is_(None),
+                                         BallotCode.opened_at.isnot(None), BallotCode.opened_at >= recent).count()
+    ever_opened = poll.is_open or poll.closed_at is not None or len(ballots) > 0
 
     placements, rounds, winner = [], None, None
     if not poll.is_open and counted > 0:
@@ -589,7 +671,8 @@ def admin_poll(poll_id):
         poll=poll, films=films,
         ballot_count=counted, voided_count=len(ballots) - counted,
         ballot_rows=ballot_rows, timeline=timeline, peak=peak,
-        code_total=code_total, code_used=code_used,
+        code_total=code_total, code_used=code_used, on_ballot=on_ballot,
+        ever_opened=ever_opened, grace=GRACE_SECONDS,
         rounds=rounds, winner=winner, placements=placements,
     )
 
@@ -606,6 +689,7 @@ def admin_open_poll(poll_id):
         return redirect(url_for("admin_poll", poll_id=poll_id))
     poll.is_open = True
     poll.results_visible = False
+    poll.closed_at = None
     db.session.commit()
     flash("Poll is now open.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
@@ -616,8 +700,10 @@ def admin_open_poll(poll_id):
 def admin_close_poll(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     poll.is_open = False
+    poll.closed_at = datetime.utcnow()
     db.session.commit()
-    flash("Poll closed. Check the ballot list below before revealing results.", "success")
+    flash(f"Poll closed. Students already on the ballot have {GRACE_SECONDS} seconds to send it. "
+          "Check the ballot list before revealing results.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
@@ -699,6 +785,20 @@ def admin_toggle_require_code(poll_id):
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
+@app.route("/admin/polls/<int:poll_id>/shuffle", methods=["POST"])
+@admin_required
+def admin_toggle_shuffle(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "changing the film order setting")
+    if stop:
+        return stop
+    poll.shuffle = not poll.shuffle
+    db.session.commit()
+    flash("Films now appear in a random order on each ballot." if poll.shuffle
+          else "Films now appear in upload order on every ballot.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
 @app.route("/admin/polls/<int:poll_id>/codes/generate", methods=["POST"])
 @admin_required
 def admin_generate_codes(poll_id):
@@ -723,7 +823,8 @@ def admin_print_codes(poll_id):
     codes = BallotCode.query.filter_by(poll_id=poll_id, used_at=None).order_by(BallotCode.id).all()
     base  = request.host_url.rstrip("/")
     return render_template("codes_print.html", poll=poll, codes=codes,
-                           ballot_url=f"{base}/poll/{poll_id}")
+                           ballot_url=f"{base}/poll/{poll_id}",
+                           short_url=f"{request.host}/poll/{poll_id}")
 
 
 @app.route("/admin/polls/<int:poll_id>/codes/unused/delete", methods=["POST"])
