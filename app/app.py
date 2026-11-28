@@ -124,11 +124,14 @@ class Poll(db.Model):
     require_code    = db.Column(db.Boolean, default=True, nullable=False)
     shuffle         = db.Column(db.Boolean, default=True, nullable=False)   # random film order per ballot
     closed_at       = db.Column(db.DateTime, nullable=True)
+    book_id         = db.Column(db.Integer, db.ForeignKey("code_book.id"), nullable=True)
+    require_pin     = db.Column(db.Boolean, default=False, nullable=False)
+    room_pin        = db.Column(db.String(8), nullable=True)    # new random PIN each time it opens
     top_n           = db.Column(db.Integer, default=5)
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
     films           = db.relationship("Film",       backref="poll", lazy=True, cascade="all, delete-orphan")
     ballots         = db.relationship("Ballot",     backref="poll", lazy=True, cascade="all, delete-orphan")
-    codes           = db.relationship("BallotCode", backref="poll", lazy=True, cascade="all, delete-orphan")
+    book            = db.relationship("CodeBook", backref="polls")
 
 
 class Film(db.Model):
@@ -141,19 +144,37 @@ class Film(db.Model):
     class_num  = db.Column(db.String(50),  default="")
     professor  = db.Column(db.String(100), default="")
     sort_order = db.Column(db.Integer,     default=0)   # preserves CSV upload order
+    source     = db.Column(db.String(300), default="")  # e.g. "1st place, Cinema 002 Best of Semester"
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class CodeBook(db.Model):
+    """A named stack of ballot codes, e.g. "Fall 2026 Showcase audience".
+    Any number of polls can use one book; each code votes once per poll."""
+    id         = db.Column(db.Integer, primary_key=True)
+    name       = db.Column(db.String(200), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    codes      = db.relationship("BallotCode", backref="book", lazy=True, cascade="all, delete-orphan")
 
 
 class BallotCode(db.Model):
-    """A one-time code handed to one student at the door. Redeemable once."""
+    """One slip. Votes at most once in each poll that uses its book."""
     id         = db.Column(db.Integer, primary_key=True)
-    poll_id    = db.Column(db.Integer, db.ForeignKey("poll.id"), nullable=False)
+    book_id    = db.Column(db.Integer, db.ForeignKey("code_book.id"), nullable=False)
     code       = db.Column(db.String(16), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    opened_at  = db.Column(db.DateTime, nullable=True)   # first time the ballot was loaded with it
     printed_at = db.Column(db.DateTime, nullable=True)
+    __table_args__ = (db.UniqueConstraint("book_id", "code"),)
+
+
+class CodeUse(db.Model):
+    """A code in one poll: when its ballot was first opened, and when it voted."""
+    id         = db.Column(db.Integer, primary_key=True)
+    code_id    = db.Column(db.Integer, db.ForeignKey("ballot_code.id"), nullable=False)
+    poll_id    = db.Column(db.Integer, db.ForeignKey("poll.id"), nullable=False)
+    opened_at  = db.Column(db.DateTime, nullable=True)
     used_at    = db.Column(db.DateTime, nullable=True)
-    __table_args__ = (db.UniqueConstraint("poll_id", "code"),)
+    __table_args__ = (db.UniqueConstraint("code_id", "poll_id"),)
 
 
 class Ballot(db.Model):
@@ -179,10 +200,12 @@ _COLUMN_UPGRADES = [
     ("poll",   "require_code", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("poll",   "shuffle",      "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("poll",   "closed_at",    "TIMESTAMP"),
-    ("ballot_code", "opened_at", "TIMESTAMP"),
+    ("poll",   "book_id",      "INTEGER"),
+    ("poll",   "require_pin",  "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("poll",   "room_pin",     "VARCHAR(8)"),
+    ("film",   "source",       "VARCHAR(300) DEFAULT ''"),
     ("ballot", "code_id",      "INTEGER"),
     ("ballot", "device_id",    "VARCHAR(64)"),
-    ("ballot_code", "printed_at", "TIMESTAMP"),
     ("ballot", "voided",       "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("ballot", "voided_at",    "TIMESTAMP"),
 ]
@@ -289,17 +312,68 @@ def normalize_code(raw):
     return re.sub(r"[^A-Z0-9]", "", (raw or "").upper())[:16]
 
 
-def new_codes(poll_id, count):
-    existing = {c for (c,) in db.session.query(BallotCode.code).filter_by(poll_id=poll_id)}
+def new_codes(book_id, count):
+    # Unique across every book, so a slip's code alone says which book it is from.
+    existing = {c for (c,) in db.session.query(BallotCode.code)}
     made = []
     while len(made) < count:
         c = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
         if c in existing:
             continue
         existing.add(c)
-        made.append(BallotCode(poll_id=poll_id, code=c))
+        made.append(BallotCode(book_id=book_id, code=c))
     db.session.add_all(made)
     return made
+
+
+def find_code(poll, code):
+    if not (code and poll.book_id):
+        return None
+    return BallotCode.query.filter_by(book_id=poll.book_id, code=code).first()
+
+
+def code_use(poll_id, bc, create=False):
+    use = CodeUse.query.filter_by(code_id=bc.id, poll_id=poll_id).first()
+    if use is None and create:
+        use = CodeUse(code_id=bc.id, poll_id=poll_id)
+        db.session.add(use)
+        try:
+            db.session.commit()
+        except IntegrityError:          # another request made it first
+            db.session.rollback()
+            use = CodeUse.query.filter_by(code_id=bc.id, poll_id=poll_id).first()
+    return use
+
+
+def book_stats(poll):
+    """Counts for this poll's code book, as seen from this poll."""
+    if not poll.book_id:
+        return dict(total=0, used=0, printed=0, unprinted=0, on_ballot=0)
+    q = BallotCode.query.filter_by(book_id=poll.book_id)
+    used = CodeUse.query.filter(CodeUse.poll_id == poll.id, CodeUse.used_at.isnot(None)).count()
+    recent = datetime.utcnow() - timedelta(minutes=15)
+    on_ballot = CodeUse.query.filter(CodeUse.poll_id == poll.id, CodeUse.used_at.is_(None),
+                                     CodeUse.opened_at >= recent).count()
+    return dict(total=q.count(), used=used,
+                printed=q.filter(BallotCode.printed_at.isnot(None)).count(),
+                unprinted=q.filter(BallotCode.printed_at.is_(None)).count(),
+                on_ballot=on_ballot)
+
+
+def new_pin():
+    return f"{secrets.randbelow(10000):04d}"
+
+
+def pin_ok(poll):
+    if not poll.require_pin:
+        return True
+    return bool(poll.room_pin) and session.get("pins", {}).get(str(poll.id)) == poll.room_pin
+
+
+def accept_pin(poll, pin):
+    pins = session.get("pins", {})
+    pins[str(poll.id)] = pin
+    session["pins"] = pins
 
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -313,13 +387,13 @@ def voter_cookie(poll_id):
 GRACE_SECONDS = 90   # ballots already on screen when the poll closes still count
 
 
-def in_grace(poll, bc):
+def in_grace(poll, use):
     """A student who loaded the ballot before Close may still submit for a short while."""
     if poll.is_open:
         return True
-    if not (poll.require_code and poll.closed_at and bc and bc.opened_at):
+    if not (poll.require_code and poll.closed_at and use and use.opened_at):
         return False
-    return bc.opened_at <= poll.closed_at and \
+    return use.opened_at <= poll.closed_at and \
         (datetime.utcnow() - poll.closed_at).total_seconds() <= GRACE_SECONDS
 
 
@@ -470,7 +544,7 @@ def ballot(poll_id):
     token = voter_cookie(poll_id)
     voted_here = bool(token and Ballot.query.filter_by(poll_id=poll_id, voter_token=token).first())
 
-    code, code_error = "", None
+    code, code_error, pin_error = "", None, None
     if poll.require_code:
         code = normalize_code(request.args.get("code"))
         if code:
@@ -478,7 +552,8 @@ def ballot(poll_id):
             mine = receipt_for(poll_id, code)
             if mine:
                 return render_template("thank_you.html", poll=poll, receipt=mine)
-            bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first()
+            bc = find_code(poll, code)
+            use = code_use(poll_id, bc) if bc else None
             if code_guessing_blocked():
                 code_error = "Too many wrong codes from this phone. Wait a few minutes, or ask the organizer."
                 code = ""
@@ -486,13 +561,27 @@ def ballot(poll_id):
                 note_wrong_code(poll_id)
                 code_error = "That code isn't valid for this poll. Check it against your slip."
                 code = ""
-            elif bc.used_at is not None:
-                code_error = ("That code was already used to vote. Each code works once. "
+            elif use and use.used_at is not None:
+                code_error = ("That code was already used to vote in this poll. Each code works once per poll. "
                               "If this is your slip and you didn't vote, tell the organizer.")
                 code = ""
-            elif bc.opened_at is None:
-                bc.opened_at = datetime.utcnow()
-                db.session.commit()
+
+    if poll.require_pin and not pin_ok(poll):
+        pin = re.sub(r"\D", "", request.args.get("pin", ""))[:8]
+        if pin:
+            if code_guessing_blocked():
+                pin_error = "Too many wrong tries from this phone. Wait a few minutes, or ask the organizer."
+            elif pin == poll.room_pin:
+                accept_pin(poll, pin)
+            else:
+                note_wrong_code(poll_id)
+                pin_error = "That isn't the room PIN. Check the number on the screen."
+
+    if code and pin_ok(poll):
+        use = code_use(poll_id, find_code(poll, code), create=True)
+        if use.opened_at is None:
+            use.opened_at = datetime.utcnow()
+            db.session.commit()
 
     device_id()     # fix this phone's id now, so two racing submits share it
     films = enrich_films(poll_films(poll_id))
@@ -500,8 +589,30 @@ def ballot(poll_id):
         "ballot.html", poll=poll, films=films, top_n=poll.top_n,
         already_voted=voted_here and not poll.require_code,
         voted_here=voted_here, code=code, code_error=code_error,
+        need_pin=not pin_ok(poll), pin_error=pin_error,
         shared_meta=shared_meta(films),
     )
+
+
+@app.route("/v", defaults={"code": ""})
+@app.route("/v/<code>")
+def slip(code):
+    """The link on every slip: finds the poll that is open for this code's book."""
+    code = normalize_code(code or request.args.get("code"))
+    if not code:
+        return render_template("slip.html", code="", polls=[], error=None)
+    if code_guessing_blocked():
+        return render_template("slip.html", code="", polls=[],
+                               error="Too many wrong codes from this phone. Wait a few minutes, or ask the organizer.")
+    bc = BallotCode.query.filter_by(code=code).first()
+    if bc is None:
+        note_wrong_code(0)
+        return render_template("slip.html", code="", polls=[],
+                               error="That code isn't valid. Check it against your slip.")
+    polls = Poll.query.filter_by(book_id=bc.book_id, is_open=True).order_by(Poll.created_at).all()
+    if len(polls) == 1:
+        return redirect(url_for("ballot", poll_id=polls[0].id, code=code))
+    return render_template("slip.html", code=code, polls=polls, error=None)
 
 
 # ── Public: results ───────────────────────────────────────────────────────────
@@ -531,8 +642,8 @@ def vote(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     code = normalize_code(request.form.get("code"))
     if not poll.is_open:
-        bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first() if code else None
-        if not in_grace(poll, bc):
+        bc = find_code(poll, code)
+        if not in_grace(poll, code_use(poll_id, bc) if bc else None):
             flash("Voting closed before this ballot was sent.", "error")
             return redirect(url_for("ballot", poll_id=poll_id))
 
@@ -547,6 +658,10 @@ def vote(poll_id):
         flash(f"That ballot wasn't valid. Pick between 1 and {poll.top_n} different films.", "error")
         return back
 
+    if not pin_ok(poll):
+        flash("Enter the room PIN shown on the screen first.", "error")
+        return back
+
     device = device_id()
     if poll.require_code:
         if code_guessing_blocked():
@@ -555,24 +670,26 @@ def vote(poll_id):
         # Claim the code and store the ballot in one transaction: the UPDATE
         # only succeeds for an unused code, so two submits can't both win.
         now = datetime.utcnow()
-        claimed = (BallotCode.query
-                   .filter(BallotCode.poll_id == poll_id, BallotCode.code == code,
-                           BallotCode.used_at.is_(None))
-                   .update({"used_at": now}, synchronize_session=False))
+        bc = find_code(poll, code)
+        claimed = 0
+        if bc is not None:
+            code_use(poll_id, bc, create=True)
+            claimed = (CodeUse.query
+                       .filter(CodeUse.code_id == bc.id, CodeUse.poll_id == poll_id,
+                               CodeUse.used_at.is_(None))
+                       .update({"used_at": now}, synchronize_session=False))
         if claimed != 1:
             db.session.rollback()
-            existing = BallotCode.query.filter_by(poll_id=poll_id, code=code).first()
             if receipt_for(poll_id, code):          # double tap: the first submit counted
                 return redirect(url_for("thank_you", poll_id=poll_id))
-            if existing and existing.used_at and Ballot.query.filter_by(
-                    poll_id=poll_id, code_id=existing.id, device_id=device).first():
+            if bc is not None and Ballot.query.filter_by(
+                    poll_id=poll_id, code_id=bc.id, device_id=device).first():
                 # Two submits from this phone raced on flaky WiFi; the other one counted.
                 return redirect(url_for("thank_you", poll_id=poll_id))
-            if existing is None:
+            if bc is None:
                 note_wrong_code(poll_id)            # only made-up codes count as guessing
-            flash("That code isn't valid or has already been used. Each code works once.", "error")
+            flash("That code isn't valid or has already been used in this poll.", "error")
             return redirect(url_for("ballot", poll_id=poll_id))
-        bc = BallotCode.query.filter_by(poll_id=poll_id, code=code).first()
         # One phone may vote for several people (each with their own code),
         # so every coded ballot gets its own token.
         token = str(uuid.uuid4())
@@ -651,7 +768,8 @@ def admin_home():
     for p in polls:
         p.ballot_count = Ballot.query.filter_by(poll_id=p.id, voided=False).count()
         p.film_count   = Film.query.filter_by(poll_id=p.id).count()
-    return render_template("admin_home.html", polls=polls)
+    return render_template("admin_home.html", polls=polls,
+                           books=CodeBook.query.order_by(CodeBook.created_at.desc()).all())
 
 
 def _read_top_n(default=5):
@@ -671,7 +789,15 @@ def admin_create_poll():
         return redirect(url_for("admin_home"))
     poll = Poll(name=name, description=desc, top_n=_read_top_n(),
                 require_code=request.form.get("require_code") == "1",
+                require_pin=request.form.get("require_pin") == "1",
                 shuffle=request.form.get("shuffle") == "1")
+    if poll.require_code:
+        choice = request.form.get("book", "new")
+        book = db.session.get(CodeBook, int(choice)) if choice.isdigit() else None
+        if book is None:
+            book = CodeBook(name=f"{name} codes")
+            db.session.add(book)
+        poll.book = book
     db.session.add(poll)
     db.session.commit()
     flash(f'Poll "{name}" created.', "success")
@@ -684,6 +810,7 @@ def admin_delete_poll(poll_id):
     poll = Poll.query.get_or_404(poll_id)
     name = poll.name
     Ballot.query.filter_by(poll_id=poll_id).delete()
+    CodeUse.query.filter_by(poll_id=poll_id).delete()
     db.session.delete(poll)
     db.session.commit()
     flash(f'Poll "{name}" deleted.', "success")
@@ -725,11 +852,7 @@ def admin_poll(poll_id):
     shared_phones = sum(1 for n in per_phone.values() if n > 1)
     timeline, peak = ballots_per_minute(ballots)
 
-    code_total = BallotCode.query.filter_by(poll_id=poll_id).count()
-    code_used  = BallotCode.query.filter(BallotCode.poll_id == poll_id, BallotCode.used_at.isnot(None)).count()
-    recent     = datetime.utcnow() - timedelta(minutes=15)
-    on_ballot  = BallotCode.query.filter(BallotCode.poll_id == poll_id, BallotCode.used_at.is_(None),
-                                         BallotCode.opened_at.isnot(None), BallotCode.opened_at >= recent).count()
+    stats = book_stats(poll)
     ever_opened = poll.is_open or poll.closed_at is not None or len(ballots) > 0
 
     placements, rounds, winner = [], None, None
@@ -745,12 +868,13 @@ def admin_poll(poll_id):
         poll=poll, films=films,
         ballot_count=counted, voided_count=len(ballots) - counted,
         ballot_rows=ballot_rows, timeline=timeline, peak=peak,
-        code_total=code_total, code_used=code_used, on_ballot=on_ballot,
+        code_total=stats["total"], code_used=stats["used"], on_ballot=stats["on_ballot"],
+        books=CodeBook.query.order_by(CodeBook.created_at.desc()).all(),
+        import_sources=import_sources(poll),
         ever_opened=ever_opened, grace=GRACE_SECONDS, grace_left=grace_left,
         tie_places=tie_places, shared_phones=shared_phones,
         wrong_codes=wrong_codes_seen.get(poll_id, 0),
-        printed=BallotCode.query.filter(BallotCode.poll_id == poll_id, BallotCode.printed_at.isnot(None)).count(),
-        unprinted=BallotCode.query.filter_by(poll_id=poll_id, used_at=None, printed_at=None).count(),
+        printed=stats["printed"], unprinted=stats["unprinted"],
         public_url_warning=public_url_warning(),
         rounds=rounds, winner=winner, placements=placements,
     )
@@ -763,9 +887,12 @@ def admin_open_poll(poll_id):
     if Film.query.filter_by(poll_id=poll_id).count() == 0:
         flash("Add at least one film before opening the poll.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
-    if poll.require_code and not BallotCode.query.filter_by(poll_id=poll_id, used_at=None).first():
-        flash("This poll needs ballot codes. Generate and print them before opening.", "error")
+    stats = book_stats(poll)
+    if poll.require_code and stats["total"] <= stats["used"]:
+        flash("This poll needs ballot codes. Pick a code book with unused codes before opening.", "error")
         return redirect(url_for("admin_poll", poll_id=poll_id))
+    if poll.require_pin:
+        poll.room_pin = new_pin()
     poll.is_open = True
     poll.results_visible = False
     poll.closed_at = None
@@ -862,6 +989,8 @@ def admin_toggle_require_code(poll_id):
     if stop:
         return stop
     poll.require_code = not poll.require_code
+    if poll.require_code and poll.book is None:
+        poll.book = CodeBook(name=f"{poll.name} codes")
     db.session.commit()
     flash("Ballot codes are now required." if poll.require_code
           else "Ballot codes turned off. Anyone with the link can vote once per browser, "
@@ -884,29 +1013,142 @@ def admin_toggle_shuffle(poll_id):
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
-@app.route("/admin/polls/<int:poll_id>/codes/generate", methods=["POST"])
+@app.route("/admin/polls/<int:poll_id>/book", methods=["POST"])
 @admin_required
-def admin_generate_codes(poll_id):
-    Poll.query.get_or_404(poll_id)
-    try:
-        count = int(request.form.get("count", 0))
-    except (ValueError, TypeError):
-        count = 0
-    if not 1 <= count <= MAX_CODES_PER_BATCH:
-        flash(f"Generate between 1 and {MAX_CODES_PER_BATCH} codes at a time.", "error")
-        return redirect(url_for("admin_poll", poll_id=poll_id))
-    new_codes(poll_id, count)
+def admin_set_book(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "changing the code book")
+    if stop:
+        return stop
+    choice = request.form.get("book", "")
+    if choice == "new":
+        poll.book = CodeBook(name=request.form.get("name", "").strip() or f"{poll.name} codes")
+    else:
+        book = db.session.get(CodeBook, int(choice)) if choice.isdigit() else None
+        if book is None:
+            abort(404)
+        poll.book = book
     db.session.commit()
-    flash(f"{count} ballot codes created. Print the slips and hand one to each student.", "success")
+    flash(f'This poll now uses the code book "{poll.book.name}".', "success")
     return redirect(url_for("admin_poll", poll_id=poll_id) + "#codes")
 
 
-@app.route("/admin/polls/<int:poll_id>/codes/print")
+@app.route("/admin/polls/<int:poll_id>/pin", methods=["POST"])
 @admin_required
-def admin_print_codes(poll_id):
-    poll  = Poll.query.get_or_404(poll_id)
+def admin_toggle_pin(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    poll.require_pin = not poll.require_pin
+    poll.room_pin = new_pin() if poll.require_pin and poll.is_open else poll.room_pin
+    db.session.commit()
+    flash("Room PIN on. Show it on the screen when voting opens." if poll.require_pin
+          else "Room PIN off.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
+@app.route("/admin/polls/<int:poll_id>/pin/new", methods=["POST"])
+@admin_required
+def admin_new_pin(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    poll.room_pin = new_pin()
+    db.session.commit()
+    flash("New room PIN made. Students who already entered the old one must enter the new one.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
+@app.route("/admin/polls/<int:poll_id>/pin/show")
+@admin_required
+def admin_show_pin(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    return render_template("pin_show.html", poll=poll,
+                           slip_url=f"{public_base().split('://', 1)[-1]}/v")
+
+
+# ── Admin: code books ─────────────────────────────────────────────────────────
+
+@app.route("/admin/books")
+@admin_required
+def admin_books():
+    books = CodeBook.query.order_by(CodeBook.created_at.desc()).all()
+    for b in books:
+        b.code_count = BallotCode.query.filter_by(book_id=b.id).count()
+        b.printed = BallotCode.query.filter(BallotCode.book_id == b.id, BallotCode.printed_at.isnot(None)).count()
+    return render_template("admin_books.html", books=books)
+
+
+@app.route("/admin/books/create", methods=["POST"])
+@admin_required
+def admin_create_book():
+    name = request.form.get("name", "").strip()
+    if not name:
+        flash("Give the code book a name, e.g. \"Fall 2026 Showcase audience\".", "error")
+        return redirect(url_for("admin_books"))
+    book = CodeBook(name=name)
+    db.session.add(book)
+    db.session.flush()
+    count = _read_count()
+    if count:
+        new_codes(book.id, count)
+    db.session.commit()
+    flash(f'Code book "{name}" created{f" with {count} codes" if count else ""}.', "success")
+    return redirect(url_for("admin_book", book_id=book.id))
+
+
+@app.route("/admin/books/<int:book_id>")
+@admin_required
+def admin_book(book_id):
+    book = CodeBook.query.get_or_404(book_id)
+    q = BallotCode.query.filter_by(book_id=book_id)
+    polls = Poll.query.filter_by(book_id=book_id).order_by(Poll.created_at).all()
+    for p in polls:
+        p.used = CodeUse.query.filter(CodeUse.poll_id == p.id, CodeUse.used_at.isnot(None)).count()
+    return render_template("admin_book.html", book=book, polls=polls,
+                           total=q.count(), printed=q.filter(BallotCode.printed_at.isnot(None)).count(),
+                           unprinted=q.filter(BallotCode.printed_at.is_(None)).count(),
+                           public_url_warning=public_url_warning())
+
+
+@app.route("/admin/books/<int:book_id>/rename", methods=["POST"])
+@admin_required
+def admin_rename_book(book_id):
+    book = CodeBook.query.get_or_404(book_id)
+    name = request.form.get("name", "").strip()
+    if name:
+        book.name = name
+        db.session.commit()
+        flash("Code book renamed.", "success")
+    return redirect(url_for("admin_book", book_id=book_id))
+
+
+def _read_count():
+    try:
+        count = int(request.form.get("count", 0) or 0)
+    except (ValueError, TypeError):
+        count = -1
+    if not 0 <= count <= MAX_CODES_PER_BATCH:
+        flash(f"Generate between 1 and {MAX_CODES_PER_BATCH} codes at a time.", "error")
+        return 0
+    return count
+
+
+@app.route("/admin/books/<int:book_id>/generate", methods=["POST"])
+@admin_required
+def admin_generate_codes(book_id):
+    CodeBook.query.get_or_404(book_id)
+    count = _read_count()
+    if count:
+        new_codes(book_id, count)
+        db.session.commit()
+        flash(f"{count} ballot codes created. Print the new slips and hand one to each person.", "success")
+    back = request.form.get("back") or url_for("admin_book", book_id=book_id)
+    return redirect(back if back.startswith("/admin/") else url_for("admin_book", book_id=book_id))
+
+
+@app.route("/admin/books/<int:book_id>/print")
+@admin_required
+def admin_print_codes(book_id):
+    book = CodeBook.query.get_or_404(book_id)
     reprint = request.args.get("all") == "1"
-    q = BallotCode.query.filter_by(poll_id=poll_id, used_at=None)
+    q = BallotCode.query.filter_by(book_id=book_id)
     if not reprint:
         q = q.filter(BallotCode.printed_at.is_(None))
     codes = q.order_by(BallotCode.id).all()
@@ -915,20 +1157,96 @@ def admin_print_codes(poll_id):
         c.printed_at = c.printed_at or now
     db.session.commit()
     base = public_base()
-    return render_template("codes_print.html", poll=poll, codes=codes, reprint=reprint,
-                           ballot_url=f"{base}/poll/{poll_id}",
-                           short_url=f"{base.split('://', 1)[-1]}/poll/{poll_id}",
+    return render_template("codes_print.html", book=book, codes=codes, reprint=reprint,
+                           slip_url=f"{base}/v",
+                           short_url=f"{base.split('://', 1)[-1]}/v",
                            public_url_warning=public_url_warning())
 
 
-@app.route("/admin/polls/<int:poll_id>/codes/unused/delete", methods=["POST"])
+@app.route("/admin/books/<int:book_id>/unused/delete", methods=["POST"])
 @admin_required
-def admin_delete_unused_codes(poll_id):
-    Poll.query.get_or_404(poll_id)
-    n = BallotCode.query.filter_by(poll_id=poll_id, used_at=None).delete()
+def admin_delete_unused_codes(book_id):
+    CodeBook.query.get_or_404(book_id)
+    used_ids = {c for (c,) in db.session.query(CodeUse.code_id).filter(CodeUse.used_at.isnot(None))} | \
+               {c for (c,) in db.session.query(Ballot.code_id).filter(Ballot.code_id.isnot(None))}
+    victims = [c for c in BallotCode.query.filter_by(book_id=book_id) if c.id not in used_ids]
+    for c in victims:
+        CodeUse.query.filter_by(code_id=c.id).delete()
+        db.session.delete(c)
     db.session.commit()
-    flash(f"{n} unused code(s) deleted. Those slips no longer work.", "success")
-    return redirect(url_for("admin_poll", poll_id=poll_id) + "#codes")
+    flash(f"{len(victims)} never-used code(s) deleted. Those slips no longer work.", "success")
+    return redirect(url_for("admin_book", book_id=book_id))
+
+
+# ── Admin: import winners ─────────────────────────────────────────────────────
+
+def import_sources(poll):
+    """Closed polls with counted ballots that winners can be imported from."""
+    out = []
+    for p in Poll.query.filter(Poll.id != poll.id, Poll.is_open.is_(False)).order_by(Poll.created_at).all():
+        n = Ballot.query.filter_by(poll_id=p.id, voided=False).count()
+        if n:
+            out.append({"id": p.id, "name": p.name, "ballots": n, "counting": still_counting(p)})
+    return out
+
+
+@app.route("/admin/polls/<int:poll_id>/import", methods=["POST"])
+@admin_required
+def admin_import_winners(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "importing films")
+    if stop:
+        return stop
+    try:
+        top = min(5, max(1, int(request.form.get("top", 3))))
+    except (ValueError, TypeError):
+        top = 3
+    source_ids = [int(x) for x in request.form.getlist("source") if x.isdigit()]
+    if not source_ids:
+        flash("Tick at least one poll to import winners from.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll_id) + "#import")
+
+    max_order = db.session.query(db.func.max(Film.sort_order)).filter_by(poll_id=poll_id).scalar() or 0
+    existing = {f.source for f in Film.query.filter_by(poll_id=poll_id) if f.source}
+    added, skipped, ties, refused = 0, 0, [], []
+    for sid in source_ids:
+        src = db.session.get(Poll, sid)
+        if src is None or src.id == poll.id:
+            continue
+        if src.is_open or still_counting(src):
+            refused.append(src.name)
+            continue
+        films = poll_films(src.id)
+        by_id = {f.id: f for f in films}
+        placements, _, _ = compute_results(src, films)
+        for p in placements[:top]:
+            f = by_id[p["film_id"]]
+            source = f"{ordinal(p['place'])} place, {src.name}"
+            if source in existing:
+                skipped += 1
+                continue
+            if any(r["note"] for r in p["rounds"]):
+                ties.append(f"{ordinal(p['place'])} in {src.name}")
+            max_order += 1
+            db.session.add(Film(poll_id=poll_id, title=f.title, student=f.student, genre=f.genre,
+                                semester=f.semester, class_num=f.class_num, professor=f.professor,
+                                sort_order=max_order, source=source))
+            existing.add(source)
+            added += 1
+    db.session.commit()
+    msg = f"{added} film(s) imported."
+    if skipped:
+        msg += f" {skipped} already here, skipped."
+    if refused:
+        msg += f" Not imported, still open or counting: {', '.join(refused)}."
+    if ties:
+        msg += f" Decided by a tie-break: {', '.join(ties)}. Check those results before the showcase."
+    flash(msg, "error" if ties or refused else "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
+def ordinal(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
 def public_base():
@@ -1096,13 +1414,11 @@ def admin_clear_ballots(poll_id):
     stop = refuse_while_open(poll, "clearing ballots")
     if stop:
         return stop
-    code_ids = [c for (c,) in db.session.query(Ballot.code_id).filter(Ballot.poll_id == poll_id, Ballot.code_id.isnot(None))]
+    n = Ballot.query.filter(Ballot.poll_id == poll_id, Ballot.code_id.isnot(None)).count()
     Ballot.query.filter_by(poll_id=poll_id).delete()
-    if code_ids:
-        BallotCode.query.filter(BallotCode.id.in_(code_ids)).update(
-            {"used_at": None, "opened_at": None}, synchronize_session=False)
+    CodeUse.query.filter_by(poll_id=poll_id).delete()
     db.session.commit()
-    flash(f"All ballots cleared. {len(code_ids)} slip(s) work again.", "success")
+    flash(f"All ballots cleared. {n} slip(s) can vote in this poll again.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 

@@ -14,7 +14,10 @@ Self-hosted, Docker-based. No student login required to vote.
 
 - **Multiple independent polls** — create a named poll for each event, on demand
 - **Step-by-step ballot wizard** — students pick their favorite, then their second, then their third... one question at a time. Clean, mobile-first, no confusion
-- **One-time ballot codes** — print a slip per student (code + QR). Each code counts once, so private windows, cleared cookies and second phones don't add votes
+- **One-time ballot codes** — print a slip per student (code + QR). Each code counts once per poll, so private windows, cleared cookies and second phones don't add votes
+- **Code books** — a named stack of slips for one audience (a class, the showcase crowd). Make and print it before any films exist; one slip works across every poll that uses the book (Day 1 and Day 2)
+- **Room PIN** (optional) — a 4-digit number on the projector, new each time the poll opens, so a slip only works for people in the room
+- **Import winners** — pull the top 3 (or N) from each class poll into the final showcase, with student, class and where each placed
 - **Ballot review** — every ballot listed with time, code and phone number (#7 ×3 flags one phone sending several ballots), a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
 - **Cookie-only mode** (optional, weaker) — one vote per browser, for informal polls
 - **Film details on one line** — class (with its color dot), genre, professor and semester under each title; values every film shares are hidden
@@ -120,7 +123,7 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 1. Go to `/admin` and log in
 2. Click **Create Poll**. Give it a name, set the top-N picks (default 5) and leave **Require a one-time ballot code** ticked
 3. Download the CSV template, fill in your film list and upload it
-4. Under **Ballot Codes**, generate one code per expected voter plus ~15% spare, then **Print unused slips** (QR + code, 3 per row)
+4. Under **Ballot Codes**, check the code book (a new one is made with the poll, or pick an existing one), generate one code per expected voter plus ~15% spare, then **Print new slips** (QR + code, 3 per row)
 5. Click **Open Poll**
 
 ### On voting night
@@ -140,6 +143,25 @@ To hide the results again, click the same button to toggle off.
 
 ---
 
+## Class rounds and multi-day showcases
+
+**Each class picks its own best films**
+1. **Admin → Code books**: make one book per class, e.g. `Cinema 002 (Prof. Kim)`, and print its slips. No films are needed yet.
+2. Create a poll per class (`Cinema 002 Best of Semester`) and pick that class's book. Add films when they're ready.
+3. Run each class vote as usual, then close it.
+
+**Showcase over two days**
+1. Make one book, e.g. `Fall 2026 Showcase audience`, and print its slips.
+2. Create `Showcase Day 1` and `Showcase Day 2` polls that both use it. Tick **Require a room PIN**.
+3. Hand out the slips at the door on either day. One slip votes once on Day 1 and once on Day 2. Someone who only comes on Day 1 simply doesn't vote on Day 2.
+4. When you open a poll, click **Show PIN on projector**. Students scan their slip and type the PIN. A slip from yesterday can't vote from home today, because the PIN is new each time a poll opens.
+
+**Final showcase**
+1. Create the final poll, then use **Import winners from other polls**: tick the class polls and choose top 3. Each film shows where it placed (`1st place, Cinema 002 Best of Semester`). Running it again skips films already imported.
+2. If a place was decided by a tie-break, the import says so. Check that result before the showcase.
+
+---
+
 ## If something goes wrong on voting night
 
 | What you see | What to do |
@@ -150,6 +172,8 @@ To hide the results again, click the same button to toggle off.
 | One phone shows `#7 ×3` in the Ballots panel | One phone sent three ballots. It may be a lent phone; ask, and Void what doesn't belong |
 | QR codes on the slip page are missing | The QR library didn't load. Check the internet connection and reload before printing |
 | Slips point at an address students can't open | Set `PUBLIC_URL`, generate fresh codes and print those |
+| A student says the room PIN doesn't work | Check the PIN on the admin page or projector; if you clicked **New PIN**, they need the new one |
+| A slip opens "Voting isn't open right now" | No poll using that slip's code book is open. Open the right poll, or check the poll uses the right book |
 
 ---
 
@@ -255,12 +279,16 @@ To clear just the ballots for a specific poll without losing films, use **Clear 
 |---|---|---|
 | `/` | Everyone | Lists all open polls, or redirects if only one is open |
 | `/poll/<id>` | Everyone | Ballot for a specific poll (asks for a code when codes are on) |
-| `/poll/<id>?code=ABC123` | Everyone | Ballot with the code filled in (what the QR on each slip opens) |
+| `/v/ABC123` | Everyone | What the QR on each slip opens: goes to whichever poll using that slip's book is open |
+| `/v` | Everyone | Type a code by hand |
+| `/poll/<id>?code=ABC123` | Everyone | Ballot with the code filled in |
 | `/poll/<id>/results` | Everyone (when closed and toggled on) | Public results page |
 | `/poll/<id>/results?show=1` | Everyone (when closed and toggled on) | Projector view: full screen, reveals places one key press at a time |
 | `/admin` | Admin | List of all polls |
 | `/admin/polls/<id>` | Admin | Manage a poll, codes, ballots (void/restore), IRV results |
-| `/admin/polls/<id>/codes/print` | Admin | Printable ballot slips with QR codes |
+| `/admin/books` | Admin | Code books: make, print and manage slips |
+| `/admin/books/<id>/print` | Admin | Printable ballot slips with QR codes |
+| `/admin/polls/<id>/pin/show` | Admin | Full-screen room PIN for the projector |
 
 ---
 

@@ -195,20 +195,34 @@
   </div>
 </div>
 
-{% elif poll.require_code and not code %}
+{% elif (poll.require_code and not code) or need_pin %}
+{% set ask_code = poll.require_code and not code %}
 <div class="card">
-  <h2 style="margin-bottom:0.4rem;">Enter your ballot code</h2>
+  <h2 style="margin-bottom:0.4rem;">{% if ask_code and need_pin %}Enter your code and the room PIN{% elif ask_code %}Enter your ballot code{% else %}Enter the room PIN{% endif %}</h2>
   <p style="color:var(--muted); font-size:0.88rem; line-height:1.55; margin-bottom:1rem;">
-    It's the 6-character code on the slip you got at the door. Each code works once.
+    {% if ask_code %}Your code is the 6 characters on the slip you got at the door. {% endif %}
+    {% if need_pin %}The room PIN is the 4-digit number on the screen at the front.{% endif %}
   </p>
   {% if code_error %}<div class="flash error" style="margin-bottom:1rem;">{{ code_error }}</div>{% endif %}
+  {% if pin_error %}<div class="flash error" style="margin-bottom:1rem;">{{ pin_error }}</div>{% endif %}
   <form method="GET" action="/poll/{{ poll.id }}" autocomplete="off">
+    {% if ask_code %}
+    <label for="code-input" style="display:block; font-size:0.72rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.07em; margin-bottom:0.3rem;">Ballot code</label>
     <input type="text" name="code" id="code-input" inputmode="text" autocapitalize="characters"
       spellcheck="false" maxlength="12" placeholder="ABC 123" required autofocus
       style="font-size:1.6rem; font-weight:800; letter-spacing:0.18em; text-align:center; text-transform:uppercase; margin-bottom:0.85rem;">
+    {% elif code %}
+    <input type="hidden" name="code" value="{{ code }}">
+    {% endif %}
+    {% if need_pin %}
+    <label for="pin-input" style="display:block; font-size:0.72rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.07em; margin-bottom:0.3rem;">Room PIN</label>
+    <input type="text" name="pin" id="pin-input" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+      placeholder="4 digits" required {% if not ask_code %}autofocus{% endif %}
+      style="font-size:1.6rem; font-weight:800; letter-spacing:0.3em; text-align:center; margin-bottom:0.85rem;">
+    {% endif %}
     <button type="submit" class="btn btn-primary" style="width:100%;">Start voting</button>
   </form>
-  {% if voted_here %}
+  {% if voted_here and poll.require_code %}
   <p style="font-size:0.78rem; color:var(--muted); margin-top:0.85rem;">
     This phone already sent a ballot. Lending your phone to a friend? They need their own slip.
   </p>

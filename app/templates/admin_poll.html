@@ -134,7 +134,7 @@
   <ul class="checklist">
     <li class="{% if films %}done{% endif %}"><span class="box">{% if films %}&#10003;{% else %}1{% endif %}</span><span class="t">Add films ({{ films | length }}) <a href="#add-films" style="color:var(--accent2);">below</a></span></li>
     {% if poll.require_code %}
-    <li class="{% if code_total %}done{% endif %}"><span class="box">{% if code_total %}&#10003;{% else %}2{% endif %}</span><span class="t">Make one ballot code per voter ({{ code_total }}) <a href="#codes" style="color:var(--accent2);">below</a></span></li>
+    <li class="{% if code_total %}done{% endif %}"><span class="box">{% if code_total %}&#10003;{% else %}2{% endif %}</span><span class="t">Pick a code book with a slip per voter ({{ code_total }} codes) <a href="#codes" style="color:var(--accent2);">below</a></span></li>
     <li class="{% if printed %}done{% endif %}"><span class="box">{% if printed %}&#10003;{% else %}3{% endif %}</span><span class="t">Print the slips ({{ printed }} printed) and hand one to each person at the door</span></li>
     {% endif %}
     <li><span class="box">{{ 4 if poll.require_code else 2 }}</span><span class="t">Open the poll when the last film ends</span></li>
@@ -192,60 +192,97 @@
 <!-- Ballot codes -->
 <div class="card" id="codes" data-live="codes">
   <div class="section-label">Ballot Codes</div>
-  {% if poll.require_code %}
+  {% if poll.require_code and poll.book %}
   <p style="font-size:0.83rem; color:var(--muted); margin-bottom:1rem; line-height:1.55;">
-    Every voter needs a one-time code. Hand out one slip per student at the door. Each code works once,
-    so a private window or a second phone gets nothing without a new slip.
+    This poll uses the code book <a href="/admin/books/{{ poll.book.id }}" style="color:var(--accent2); font-weight:700;">{{ poll.book.name }}</a>.
+    Each slip votes once in this poll{% if poll.book.polls | length > 1 %}, and once in each of the other {{ poll.book.polls | length - 1 }} poll{{ 's' if poll.book.polls | length > 2 }} using this book{% endif %}.
   </p>
   <div class="stat-row">
-    <div class="stat"><div class="n">{{ code_total }}</div><div class="l">Codes made</div></div>
-    <div class="stat"><div class="n">{{ code_used }}</div><div class="l">Used</div></div>
-    <div class="stat"><div class="n">{{ code_total - code_used }}</div><div class="l">Unused</div></div>
+    <div class="stat"><div class="n">{{ code_total }}</div><div class="l">Codes in book</div></div>
+    <div class="stat"><div class="n">{{ code_used }}</div><div class="l">Voted here</div></div>
     <div class="stat"><div class="n">{{ printed }}</div><div class="l">Printed</div></div>
     {% if wrong_codes %}<div class="stat"><div class="n" style="color:var(--error);">{{ wrong_codes }}</div><div class="l">Wrong codes tried</div></div>{% endif %}
   </div>
   {% if public_url_warning %}<div class="warn-box">{{ public_url_warning }}</div>{% endif %}
   <div class="action-grid">
-    <form method="POST" action="/admin/polls/{{ poll.id }}/codes/generate" class="inline-form">
+    <form method="POST" action="/admin/books/{{ poll.book.id }}/generate" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="back" value="/admin/polls/{{ poll.id }}#codes">
       <input type="number" name="count" value="{{ 40 if code_total == 0 else 10 }}" min="1" max="1000" aria-label="How many codes">
       <button class="btn btn-secondary btn-sm">Generate codes</button>
     </form>
     {% if unprinted %}
-    <a href="/admin/polls/{{ poll.id }}/codes/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">Print {{ unprinted }} new slip{{ 's' if unprinted != 1 }} &#8599;</a>
+    <a href="/admin/books/{{ poll.book.id }}/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">Print {{ unprinted }} new slip{{ 's' if unprinted != 1 }} &#8599;</a>
     {% endif %}
-    {% if code_total - code_used > 0 %}
-    <a href="/admin/polls/{{ poll.id }}/codes/print?all=1" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;"
-      onclick="return confirm('Reprint every unused code, including slips already handed out? Only do this if the first printout was lost.')">Reprint all unused</a>
-    <form method="POST" action="/admin/polls/{{ poll.id }}/codes/unused/delete"
-      onsubmit="return confirm('Delete all unused codes? Slips already handed out will stop working.')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn btn-ghost btn-sm">Delete unused codes</button>
-    </form>
-    {% endif %}
+    <a href="/admin/books/{{ poll.book.id }}" class="btn btn-ghost btn-sm" style="align-self:center;">Manage code book</a>
   </div>
+  {% elif poll.require_code %}
+  <div class="warn-box">Codes are required but no code book is picked. Pick one below.</div>
   {% else %}
   <div class="warn-box">
     Codes are off. Anyone with the link can vote once <em>per browser</em>.
     A private window, a cleared cookie or a second phone counts as a new voter.
   </div>
   {% endif %}
+
+  {% if not poll.is_open %}
+  {% if poll.require_code %}
+  <form method="POST" action="/admin/polls/{{ poll.id }}/book" class="inline-form" style="margin-top:1rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="book-pick" style="font-size:0.78rem; color:var(--muted); text-transform:none; letter-spacing:0;">Use code book</label>
+    <select name="book" id="book-pick" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:0.45rem 0.6rem; font:inherit; font-size:0.85rem;">
+      {% for b in books %}<option value="{{ b.id }}" {% if poll.book_id == b.id %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
+      <option value="new">New code book for this poll</option>
+    </select>
+    <button class="btn btn-ghost btn-sm">Switch</button>
+  </form>
+  {% endif %}
   <div style="font-size:0.83rem; color:var(--muted); margin-top:1rem; line-height:1.55;">
     Film order: <strong style="color:var(--text);">{% if poll.shuffle %}random on each ballot{% else %}upload order on every ballot{% endif %}</strong>.
     {% if not poll.shuffle %}The first films on the list get seen most on a phone.{% endif %}
   </div>
-  {% if not poll.is_open %}
   <form method="POST" action="/admin/polls/{{ poll.id }}/shuffle" style="margin-top:0.5rem; display:inline-block;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn btn-ghost btn-sm">{% if poll.shuffle %}Use upload order{% else %}Shuffle film order{% endif %}</button>
   </form>
-  <form method="POST" action="/admin/polls/{{ poll.id }}/codes/require" style="margin-top:0.85rem;">
+  <form method="POST" action="/admin/polls/{{ poll.id }}/codes/require" style="margin-top:0.5rem; display:inline-block;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn btn-ghost btn-sm">{% if poll.require_code %}Turn codes off{% else %}Require ballot codes{% endif %}</button>
   </form>
   {% else %}
-  <p style="font-size:0.75rem; color:var(--muted); margin-top:0.85rem;">Close the poll to change whether codes are required.</p>
+  <p style="font-size:0.75rem; color:var(--muted); margin-top:0.85rem;">Close the poll to change the code book or settings.</p>
   {% endif %}
+</div>
+
+<!-- Room PIN -->
+<div class="card" id="pin" data-live="pin">
+  <div class="section-label">Room PIN</div>
+  {% if poll.require_pin %}
+    {% if poll.is_open and poll.room_pin %}
+    <div style="display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+      <div style="font-size:2.6rem; font-weight:900; letter-spacing:0.12em; color:var(--accent); font-variant-numeric:tabular-nums;">{{ poll.room_pin }}</div>
+      <a href="/admin/polls/{{ poll.id }}/pin/show" target="_blank" class="btn btn-primary btn-sm">Show PIN on projector &#8599;</a>
+      <form method="POST" action="/admin/polls/{{ poll.id }}/pin/new"
+        onsubmit="return confirm('Make a new PIN? Students who have not voted yet will need the new one.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-ghost btn-sm">New PIN</button>
+      </form>
+    </div>
+    {% endif %}
+    <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
+      Students type a 4-digit PIN shown on the screen, on top of their code. It changes every time the poll opens,
+      so a slip from another day or from someone at home doesn't work without being in the room.
+      {% if not poll.is_open %}A new PIN is made when you open the poll.{% endif %}
+    </p>
+  {% else %}
+    <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
+      Off. Turn it on when the same slips are used on more than one day, so a slip only works for people in the room.
+    </p>
+  {% endif %}
+  <form method="POST" action="/admin/polls/{{ poll.id }}/pin" style="margin-top:0.6rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-ghost btn-sm">{% if poll.require_pin %}Turn room PIN off{% else %}Require a room PIN{% endif %}</button>
+  </form>
 </div>
 
 <!-- IRV Results (admin-only, only when closed and has ballots) -->
@@ -420,6 +457,37 @@
 </div>
 {% endif %}
 
+<!-- Import winners -->
+{% if not poll.is_open and import_sources %}
+<div class="card" id="import">
+  <div class="section-label">Import winners from other polls</div>
+  <p style="font-size:0.83rem; color:var(--muted); margin-bottom:0.85rem; line-height:1.55;">
+    For a final showcase: copy the top films from each class's poll, with student, class and professor.
+    Each film notes where it placed. Running it again skips films already imported.
+  </p>
+  <form method="POST" action="/admin/polls/{{ poll.id }}/import">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="display:flex; flex-direction:column; gap:0.4rem; margin-bottom:0.85rem;">
+      {% for src in import_sources %}
+      <label style="display:flex; gap:0.55rem; align-items:center; font-size:0.88rem; color:var(--text); text-transform:none; letter-spacing:0; font-weight:500;">
+        <input type="checkbox" name="source" value="{{ src.id }}" aria-label="{{ src.name }}" style="width:auto;" {% if src.counting %}disabled{% endif %}>
+        {{ src.name }} <span style="color:var(--muted); font-size:0.78rem;">{{ src.ballots }} ballots{% if src.counting %} · still counting{% endif %}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="inline-form">
+      <label for="import-top" style="font-size:0.82rem; color:var(--muted); text-transform:none; letter-spacing:0;">Top</label>
+      <input type="number" name="top" id="import-top" value="3" min="1" max="5">
+      <span style="font-size:0.82rem; color:var(--muted);">from each</span>
+      <button class="btn btn-secondary btn-sm">Import winners</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+{% if poll.is_open %}
+<div class="card" style="font-size:0.83rem; color:var(--muted);">Close the poll to add, import or remove films.</div>
+{% else %}
 <!-- Add Film Manually -->
 <div class="card" id="add-films">
   <div class="section-label">Add Film Manually</div>
@@ -486,6 +554,7 @@
 </div>
 
 <!-- Film List -->
+{% endif %}
 <div class="card">
   <div class="section-label">Films on Ballot ({{ films | length }})</div>
   {% if films %}
@@ -494,6 +563,7 @@
       <div class="film-info">
         <div class="film-title">{{ film.title }}</div>
         {% if film.student %}<div class="film-dir">{{ film.student }}</div>{% endif %}
+        {% if film.source %}<div class="film-dir" style="color:var(--accent);">{{ film.source }}</div>{% endif %}
         {% set has_chips = film.class_label or film.professor or film.semester or film.genre_list %}
         {% if has_chips %}
         <div class="chips" style="margin-top:0.35rem;">

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Ballot slips — {{ poll.name }}</title>
+<title>Ballot slips — {{ book.name }}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: "Public Sans", system-ui, sans-serif; background: #fff; color: #111; padding: 16px; }
@@ -31,7 +31,7 @@
 <body>
 <div class="toolbar">
   <button onclick="window.print()">Print {{ codes | length }} slips</button>
-  <span>{{ poll.name }} · {% if reprint %}reprint of every unused code{% else %}new slips only{% endif %} · one per student · each code works once</span>
+  <span>{{ book.name }} · {% if reprint %}reprint of every code in the book{% else %}new slips only{% endif %} · one per person · each code votes once per poll</span>
   {% if public_url_warning %}<span style="color:#b00020; font-weight:700; flex-basis:100%;">{{ public_url_warning }}</span>{% endif %}
   <span id="qr-warn" style="display:none; color:#b00020; font-weight:700;">QR codes didn't load. Check your connection and reload before printing.</span>
 </div>
@@ -40,17 +40,17 @@
 <div class="sheet">
   {% for c in codes %}
   <div class="slip">
-    <div class="qr" data-url="{{ ballot_url }}?code={{ c.code }}"></div>
+    <div class="qr" data-url="{{ slip_url }}/{{ c.code }}"></div>
     <div>
-      <div class="poll">{{ poll.name }}</div>
+      <div class="poll">{{ book.name }}</div>
       <div class="code">{{ c.code[:3] }}&#8202;{{ c.code[3:] }}</div>
-      <div class="how">Scan, or go to<br><span class="url">{{ short_url }}</span><br>and type this code. Works once.</div>
+      <div class="how">Scan, or go to<br><span class="url">{{ short_url }}</span><br>and type this code. Keep this slip.</div>
     </div>
   </div>
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No new slips to print. Generate more codes on the poll page, or use "Reprint all unused" there.</p>
+<p class="empty">No new slips to print. Generate more codes on the code book page, or use "Reprint all" there.</p>
 {% endif %}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>

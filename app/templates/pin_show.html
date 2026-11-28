@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Room PIN — {{ poll.name }}{% endblock %}
+{% block body_class %}compact show{% endblock %}
+{% block head %}
+<style>
+  body.show { padding: 3vh 4vw; }
+  body.show .container { max-width: none; min-height: 90vh; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  body.show footer, body.show .flash-messages { display: none; }
+  .pin-eyebrow { font-size: clamp(1rem, 2vw, 2rem); color: var(--muted); font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; }
+  .pin-poll { font-size: clamp(1.6rem, 3.5vw, 3.6rem); font-weight: 900; margin: 1vh 0 4vh; }
+  .pin { font-size: clamp(6rem, 22vw, 22rem); font-weight: 900; letter-spacing: 0.08em; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
+  .pin-how { font-size: clamp(1rem, 2.2vw, 2.2rem); color: var(--text); margin-top: 5vh; line-height: 1.4; }
+  .pin-how code { background: none; color: var(--accent); font-size: inherit; }
+  .pin-off { font-size: clamp(1.4rem, 3vw, 3rem); color: var(--muted); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="pin-eyebrow">Voting is open</div>
+<div class="pin-poll">{{ poll.name }}</div>
+{% if poll.is_open and poll.require_pin and poll.room_pin %}
+  <div class="pin" aria-label="Room PIN {{ poll.room_pin }}">{{ poll.room_pin }}</div>
+  <div class="pin-how">Scan the QR on your slip, or go to <code>{{ slip_url }}</code><br>and enter this room PIN.</div>
+{% else %}
+  <div class="pin-off">{% if not poll.is_open %}Voting isn't open yet.{% else %}No room PIN for this poll. Scan the QR on your slip.{% endif %}</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // Pick up a new PIN, or the poll closing, without anyone touching the laptop.
+  setTimeout(() => location.reload(), 15000);
+</script>
+{% endblock %}

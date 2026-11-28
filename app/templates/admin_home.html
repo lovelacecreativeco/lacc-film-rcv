@@ -20,6 +20,7 @@
 {% block content %}
 <nav class="admin-nav">
   <span class="nav-title">Admin</span>
+  <a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a>
   <form method="POST" action="/admin/logout" style="display:inline;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn btn-ghost btn-sm">Logout</button>
@@ -45,6 +46,17 @@
     <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
       <input type="checkbox" name="require_code" value="1" checked style="width:auto;">
       Require a one-time ballot code (recommended: stops repeat voting from private windows)
+    </label>
+    <div class="form-group" style="margin:0 0 0.75rem 1.6rem; max-width:420px;">
+      <label for="book">Code book</label>
+      <select name="book" id="book" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:0.55rem 0.7rem; font:inherit; font-size:0.88rem;">
+        <option value="new">New code book for this poll</option>
+        {% for b in books %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
+      <input type="checkbox" name="require_pin" value="1" style="width:auto;">
+      Require a room PIN shown on the screen (use when the same slips work on more than one day)
     </label>
     <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
       <input type="checkbox" name="shuffle" value="1" checked style="width:auto;">

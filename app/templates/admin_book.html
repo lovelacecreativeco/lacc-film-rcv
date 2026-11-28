@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ book.name }} — Code book{% endblock %}
+{% block head %}
+<style>
+  .stat-row { display:flex; gap:1.25rem; flex-wrap:wrap; margin-bottom:1rem; }
+  .stat .n { font-size:1.5rem; font-weight:800; line-height:1.1; }
+  .stat .l { font-size:0.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.07em; font-weight:700; }
+  .inline-form { display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; }
+  .inline-form input[type=number] { width:6rem; }
+  .warn-box { padding:0.75rem 1rem; border-radius:7px; border:1px solid #6a4a1e; background:#2a1e0e; color:#f0c890; font-size:0.83rem; line-height:1.5; margin-bottom:1rem; }
+</style>
+{% endblock %}
+{% block content %}
+<nav class="admin-nav">
+  <span class="nav-title">
+    <a href="/admin/books" style="color:var(--muted); text-decoration:none; font-size:0.85rem;">&#8592; Code books</a>
+    <span style="color:var(--border); margin:0 0.4rem;">/</span> {{ book.name }}
+  </span>
+</nav>
+
+<div class="card">
+  <div class="section-label">Codes</div>
+  <div class="stat-row">
+    <div class="stat"><div class="n">{{ total }}</div><div class="l">Codes</div></div>
+    <div class="stat"><div class="n">{{ printed }}</div><div class="l">Printed</div></div>
+    <div class="stat"><div class="n">{{ unprinted }}</div><div class="l">Not printed</div></div>
+  </div>
+  {% if public_url_warning %}<div class="warn-box">{{ public_url_warning }}</div>{% endif %}
+  <div class="action-grid">
+    <form method="POST" action="/admin/books/{{ book.id }}/generate" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="number" name="count" value="{{ 40 if total == 0 else 10 }}" min="1" max="1000" aria-label="How many codes">
+      <button class="btn btn-secondary btn-sm">Generate codes</button>
+    </form>
+    {% if unprinted %}
+    <a href="/admin/books/{{ book.id }}/print" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;">Print {{ unprinted }} new slip{{ 's' if unprinted != 1 }} &#8599;</a>
+    {% endif %}
+    {% if total %}
+    <a href="/admin/books/{{ book.id }}/print?all=1" target="_blank" class="btn btn-ghost btn-sm" style="align-self:center;"
+      onclick="return confirm('Reprint every code in this book, including slips already handed out? Only do this if the first printout was lost.')">Reprint all</a>
+    <form method="POST" action="/admin/books/{{ book.id }}/unused/delete"
+      onsubmit="return confirm('Delete every code that has never voted in any poll? Slips already handed out will stop working.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-ghost btn-sm">Delete never-used codes</button>
+    </form>
+    {% endif %}
+  </div>
+  <p style="font-size:0.78rem; color:var(--muted); margin-top:0.85rem; line-height:1.5;">
+    The QR on each slip opens whichever poll using this book is open at that moment, so one slip works for Day 1 and Day 2.
+  </p>
+</div>
+
+<div class="card">
+  <div class="section-label">Polls using this book</div>
+  {% for p in polls %}
+  <a href="/admin/polls/{{ p.id }}" style="display:flex; gap:1rem; text-decoration:none; color:var(--text); padding:0.65rem 0; border-bottom:1px solid var(--border);">
+    <span style="flex:1; font-weight:600;">{{ p.name }}</span>
+    <span style="font-size:0.8rem; color:var(--muted);">{{ p.used }} voted{% if p.is_open %} · open{% endif %}</span>
+  </a>
+  {% else %}
+  <p style="font-size:0.85rem; color:var(--muted);">No poll uses this book yet. Pick it on a poll's page under Ballot Codes.</p>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="section-label">Rename</div>
+  <form method="POST" action="/admin/books/{{ book.id }}/rename" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="name" value="{{ book.name }}" required style="flex:1; min-width:200px;">
+    <button class="btn btn-ghost btn-sm">Save</button>
+  </form>
+</div>
+{% endblock %}

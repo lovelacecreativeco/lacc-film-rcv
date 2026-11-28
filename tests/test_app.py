@@ -3,7 +3,7 @@ import re
 import pytest
 
 import app as rcv
-from app import app, db, Poll, Film, Ballot, BallotCode
+from app import app, db, Poll, Film, Ballot, BallotCode, CodeBook, CodeUse
 
 PW = "correct-horse-battery"
 
@@ -38,18 +38,30 @@ def admin_client():
     return c
 
 
-def make_poll(require_code=True, top_n=3, films=("A", "B", "C", "D"), codes=5, open_=True):
+def make_poll(require_code=True, top_n=3, films=("A", "B", "C", "D"), codes=5, open_=True,
+              book_id=None, require_pin=False):
     with app.app_context():
-        p = Poll(name="Test", top_n=top_n, require_code=require_code)
+        p = Poll(name="Test", top_n=top_n, require_code=require_code, require_pin=require_pin)
+        if book_id:
+            p.book_id = book_id
+        elif require_code:
+            p.book = CodeBook(name="Test codes")
         db.session.add(p); db.session.flush()
         ids = []
         for i, t in enumerate(films):
             f = Film(poll_id=p.id, title=t, student=f"S{i}", sort_order=i)
             db.session.add(f); db.session.flush(); ids.append(f.id)
-        made = [c.code for c in rcv.new_codes(p.id, codes)] if codes else []
+        made = [c.code for c in rcv.new_codes(p.book_id, codes)] if codes else []
         p.is_open = open_
+        if open_ and require_pin:
+            p.room_pin = "4321"
         db.session.commit()
         return p.id, ids, made
+
+
+def book_of(poll_id):
+    with app.app_context():
+        return db.session.get(Poll, poll_id).book_id
 
 
 def cast(poll_id, ranking, code=None, client=None):
@@ -149,7 +161,7 @@ def test_malformed_ranking_rejected(bad):
     assert not r.headers["Location"].endswith("/thanks")
     assert counted(pid) == 0
     with app.app_context():   # a rejected ballot must not burn the code
-        assert BallotCode.query.filter_by(code=codes[0]).first().used_at is None
+        assert not CodeUse.query.filter(CodeUse.used_at.isnot(None)).count()
 
 
 # ── Cookie-only mode still blocks the same browser ───────────────────────────
@@ -241,7 +253,7 @@ def test_admin_page_and_print_render():
     cast(pid, [ids[0]], code=codes[0])
     html = c.get(f"/admin/polls/{pid}").get_data(as_text=True)
     assert codes[0] in html and "Void" in html
-    assert codes[1] in c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+    assert codes[1] in c.get(f"/admin/books/{book_of(pid)}/print").get_data(as_text=True)
 
 
 def test_duplicate_titles_shown_apart_in_export():
@@ -364,19 +376,19 @@ def test_reveal_and_export_wait_for_grace():
 def test_print_marks_codes_and_skips_printed_ones():
     c = admin_client()
     pid, ids, codes = make_poll(codes=3)
-    first = c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+    first = c.get(f"/admin/books/{book_of(pid)}/print").get_data(as_text=True)
     assert all(code in first for code in codes)
-    second = c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
+    second = c.get(f"/admin/books/{book_of(pid)}/print").get_data(as_text=True)
     assert not any(code in second for code in codes)
-    assert codes[0] in c.get(f"/admin/polls/{pid}/codes/print?all=1").get_data(as_text=True)
+    assert codes[0] in c.get(f"/admin/books/{book_of(pid)}/print?all=1").get_data(as_text=True)
 
 
 def test_print_uses_public_url(monkeypatch):
     c = admin_client()
     pid, ids, codes = make_poll(codes=1)
     monkeypatch.setenv("PUBLIC_URL", "https://vote.example.edu")
-    html = c.get(f"/admin/polls/{pid}/codes/print").get_data(as_text=True)
-    assert "https://vote.example.edu/poll/" in html and "vote.example.edu/poll/" in html
+    html = c.get(f"/admin/books/{book_of(pid)}/print").get_data(as_text=True)
+    assert f"https://vote.example.edu/v/{codes[0]}" in html and "vote.example.edu/v<" in html
 
 
 def test_clear_ballots_frees_their_codes():
@@ -387,7 +399,7 @@ def test_clear_ballots_frees_their_codes():
         p = db.session.get(Poll, pid); p.is_open = False; db.session.commit()
     c.post(f"/admin/polls/{pid}/ballots/clear", data={"csrf_token": csrf_from(c, f"/admin/polls/{pid}")})
     with app.app_context():
-        assert BallotCode.query.filter_by(code=codes[0]).first().used_at is None
+        assert CodeUse.query.filter_by(poll_id=pid).count() == 0
 
 
 def test_styled_404():
@@ -407,3 +419,121 @@ def test_racing_submits_from_one_phone_both_land_on_thanks():
     second = phone.post(f"/poll/{pid}/vote", data=data)
     assert first.headers["Location"].endswith("/thanks") and second.headers["Location"].endswith("/thanks")
     assert counted(pid) == 1
+
+
+# ── Code books, room PIN, import winners ─────────────────────────────────────
+
+def test_one_slip_votes_once_in_each_poll_of_its_book():
+    day1, ids1, codes = make_poll(codes=3)
+    day2, ids2, _ = make_poll(codes=0, book_id=book_of(day1))
+    phone = app.test_client()
+    assert cast(day1, [ids1[0]], code=codes[0], client=phone).headers["Location"].endswith("/thanks")
+    assert cast(day2, [ids2[0]], code=codes[0], client=phone).headers["Location"].endswith("/thanks")
+    # but still only once per poll, from any browser
+    assert not cast(day2, [ids2[1]], code=codes[0]).headers["Location"].endswith("/thanks")
+    assert counted(day1) == 1 and counted(day2) == 1
+
+
+def test_code_from_another_book_is_rejected():
+    a, ids_a, codes_a = make_poll()
+    b, ids_b, _ = make_poll()          # its own book
+    assert not cast(b, [ids_b[0]], code=codes_a[0]).headers["Location"].endswith("/thanks")
+
+
+def test_slip_link_goes_to_the_open_poll_of_its_book():
+    day1, _, codes = make_poll(open_=False)
+    day2, _, _ = make_poll(codes=0, book_id=book_of(day1))
+    r = app.test_client().get(f"/v/{codes[0]}")
+    assert r.headers["Location"].endswith(f"/poll/{day2}?code={codes[0]}")
+    with app.app_context():
+        db.session.get(Poll, day2).is_open = False; db.session.commit()
+    html = app.test_client().get(f"/v/{codes[0]}").get_data(as_text=True)
+    assert "isn't open right now" in html
+
+
+def test_codes_can_be_made_before_films():
+    c = admin_client()
+    r = c.post("/admin/books/create", data={"name": "Cinema 002", "count": "25",
+                                            "csrf_token": csrf_from(c, "/admin/books")})
+    assert r.status_code == 302
+    with app.app_context():
+        book = CodeBook.query.filter_by(name="Cinema 002").first()
+        assert BallotCode.query.filter_by(book_id=book.id).count() == 25
+    tok = csrf_from(c, "/admin")
+    c.post("/admin/polls/create", data={"name": "Cinema 002 Best of", "require_code": "1",
+                                        "book": str(book.id), "csrf_token": tok})
+    with app.app_context():
+        assert Poll.query.filter_by(name="Cinema 002 Best of").first().book_id == book.id
+
+
+def test_room_pin_required_before_voting():
+    pid, ids, codes = make_poll(require_pin=True)
+    phone = app.test_client()
+    html = phone.get(f"/poll/{pid}?code={codes[0]}").get_data(as_text=True)
+    assert "Room PIN" in html and 'id="ballot-form"' not in html
+    # posting without the PIN is refused
+    tok = csrf_from(phone, "/admin/login")
+    r = phone.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]})
+    assert not r.headers["Location"].endswith("/thanks")
+    assert "the room PIN. Check the number" in phone.get(f"/poll/{pid}?code={codes[0]}&pin=1111").get_data(as_text=True)
+    html = phone.get(f"/poll/{pid}?code={codes[0]}&pin=4321").get_data(as_text=True)
+    assert 'id="ballot-form"' in html
+    tok = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    r = phone.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]})
+    assert r.headers["Location"].endswith("/thanks")
+
+
+def test_reopening_makes_a_new_pin():
+    c = admin_client()
+    pid, ids, codes = make_poll(require_pin=True, open_=False)
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/open", data={"csrf_token": tok})
+    with app.app_context():
+        first = db.session.get(Poll, pid).room_pin
+    assert first and len(first) == 4
+    c.post(f"/admin/polls/{pid}/close", data={"csrf_token": tok})
+    pins = set()
+    for _ in range(5):
+        c.post(f"/admin/polls/{pid}/open", data={"csrf_token": tok})
+        with app.app_context():
+            pins.add(db.session.get(Poll, pid).room_pin)
+        c.post(f"/admin/polls/{pid}/close", data={"csrf_token": tok})
+    assert len(pins | {first}) > 1
+
+
+def test_import_top_three_from_class_polls():
+    c = admin_client()
+    cls, ids, codes = make_poll(films=("A", "B", "C", "D"), codes=6)
+    for rk in ([ids[0]], [ids[0]], [ids[0]], [ids[1]], [ids[1]], [ids[2]]):
+        cast(cls, rk, code=codes.pop())
+    with app.app_context():
+        db.session.get(Poll, cls).is_open = False; db.session.commit()
+    final, _, _ = make_poll(films=(), codes=0, open_=False)
+    tok = csrf_from(c, f"/admin/polls/{final}")
+    c.post(f"/admin/polls/{final}/import", data={"source": str(cls), "top": "3", "csrf_token": tok})
+    with app.app_context():
+        got = Film.query.filter_by(poll_id=final).order_by(Film.sort_order).all()
+        assert [f.title for f in got] == ["A", "B", "C"]
+        assert got[0].source.startswith("1st place") and got[0].student == "S0"
+    # running it again adds nothing
+    c.post(f"/admin/polls/{final}/import", data={"source": str(cls), "top": "3", "csrf_token": tok})
+    with app.app_context():
+        assert Film.query.filter_by(poll_id=final).count() == 3
+
+
+def test_import_refuses_open_poll():
+    c = admin_client()
+    cls, ids, codes = make_poll()
+    cast(cls, [ids[0]], code=codes[0])
+    final, _, _ = make_poll(films=(), codes=0, open_=False)
+    c.post(f"/admin/polls/{final}/import", data={"source": str(cls), "csrf_token": csrf_from(c, f"/admin/polls/{final}")})
+    with app.app_context():
+        assert Film.query.filter_by(poll_id=final).count() == 0
+
+
+def test_code_book_pages_render():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    assert "Test codes" in c.get("/admin/books").get_data(as_text=True)
+    assert "Polls using this book" in c.get(f"/admin/books/{book_of(pid)}").get_data(as_text=True)
+    assert "Room PIN" in c.get(f"/admin/polls/{pid}").get_data(as_text=True)

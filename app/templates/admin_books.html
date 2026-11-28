@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Code books — Admin{% endblock %}
+{% block content %}
+<nav class="admin-nav">
+  <span class="nav-title">
+    <a href="/admin" style="color:var(--muted); text-decoration:none; font-size:0.85rem;">&#8592; All Polls</a>
+    <span style="color:var(--border); margin:0 0.4rem;">/</span> Code books
+  </span>
+</nav>
+
+<div class="card">
+  <div class="section-label">New code book</div>
+  <p style="font-size:0.83rem; color:var(--muted); margin-bottom:1rem; line-height:1.55;">
+    A code book is a stack of slips for one audience, such as one class or the showcase crowd.
+    Any number of polls can use the same book, and each slip votes once in each of them.
+    You can make and print a book before any films are added.
+  </p>
+  <form method="POST" action="/admin/books/create">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row">
+      <div class="form-group" style="flex:2;">
+        <label for="book-name">Name *</label>
+        <input type="text" name="name" id="book-name" placeholder="e.g. Cinema 002 (Prof. Kim) or Fall 2026 Showcase audience" required>
+      </div>
+      <div class="form-group" style="max-width:130px;">
+        <label for="book-count">Codes</label>
+        <input type="number" name="count" id="book-count" value="40" min="0" max="1000">
+      </div>
+    </div>
+    <button class="btn btn-primary">Create code book</button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="section-label">All code books ({{ books | length }})</div>
+  {% for b in books %}
+  <a href="/admin/books/{{ b.id }}" style="display:flex; gap:1rem; align-items:center; text-decoration:none; color:var(--text); padding:0.8rem 0; border-bottom:1px solid var(--border);">
+    <div style="flex:1;">
+      <div style="font-weight:700;">{{ b.name }}</div>
+      <div style="font-size:0.78rem; color:var(--muted); margin-top:0.15rem;">
+        {{ b.code_count }} codes · {{ b.printed }} printed · used by {{ b.polls | length }} poll{{ 's' if b.polls | length != 1 }}
+      </div>
+    </div>
+    <span style="color:var(--muted);">&#8250;</span>
+  </a>
+  {% else %}
+  <p style="font-size:0.85rem; color:var(--muted);">No code books yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

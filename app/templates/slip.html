@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Vote — Film RCV{% endblock %}
+{% block body_class %}compact{% endblock %}
+{% block content %}
+<div class="card">
+  {% if code and polls %}
+    <h2 style="margin-bottom:0.4rem;">Which screening are you at?</h2>
+    <p style="color:var(--muted); font-size:0.88rem; line-height:1.55; margin-bottom:1rem;">Your code works once in each of these.</p>
+    {% for p in polls %}
+    <a href="/poll/{{ p.id }}?code={{ code }}" class="btn btn-primary" style="width:100%; margin-bottom:0.6rem; display:block; text-align:center;">{{ p.name }}</a>
+    {% endfor %}
+  {% elif code %}
+    <h2 style="margin-bottom:0.4rem;">Voting isn't open right now</h2>
+    <p style="color:var(--muted); font-size:0.88rem; line-height:1.55;">
+      Your code is valid. Keep your slip and open it again when the organizer starts voting.
+      The same slip works for each screening it was handed out for.
+    </p>
+  {% else %}
+    <h2 style="margin-bottom:0.4rem;">Enter your ballot code</h2>
+    <p style="color:var(--muted); font-size:0.88rem; line-height:1.55; margin-bottom:1rem;">
+      It's the 6 characters on the slip you got at the door.
+    </p>
+    {% if error %}<div class="flash error" style="margin-bottom:1rem;">{{ error }}</div>{% endif %}
+    <form method="GET" action="/v" autocomplete="off">
+      <input type="text" name="code" inputmode="text" autocapitalize="characters" spellcheck="false"
+        maxlength="12" placeholder="ABC 123" required autofocus
+        style="font-size:1.6rem; font-weight:800; letter-spacing:0.18em; text-align:center; text-transform:uppercase; margin-bottom:0.85rem;">
+      <button type="submit" class="btn btn-primary" style="width:100%;">Continue</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
