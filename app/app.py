@@ -2,6 +2,7 @@ import os
 import re
 import csv
 import hmac
+from itsdangerous import URLSafeTimedSerializer, BadSignature
 import json
 import time
 import uuid
@@ -145,6 +146,8 @@ class Film(db.Model):
     professor  = db.Column(db.String(100), default="")
     sort_order = db.Column(db.Integer,     default=0)   # preserves CSV upload order
     source     = db.Column(db.String(300), default="")  # e.g. "1st place, Cinema 002 Best of Semester"
+    source_poll_id = db.Column(db.Integer)                 # set on films brought in by Import winners
+    source_film_id = db.Column(db.Integer)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -204,6 +207,8 @@ _COLUMN_UPGRADES = [
     ("poll",   "require_pin",  "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("poll",   "room_pin",     "VARCHAR(8)"),
     ("film",   "source",       "VARCHAR(300) DEFAULT ''"),
+    ("film",   "source_poll_id", "INTEGER"),
+    ("film",   "source_film_id", "INTEGER"),
     ("ballot", "code_id",      "INTEGER"),
     ("ballot", "device_id",    "VARCHAR(64)"),
     ("ballot", "voided",       "BOOLEAN NOT NULL DEFAULT FALSE"),
@@ -264,9 +269,9 @@ class RateLimiter:
         self.hits[key].append(time.monotonic())
 
 
-# School WiFi puts everyone behind one IP, so nothing may block a whole IP at a
-# low count: one student could then lock out the room or the organizer.
-# Low limits are per browser session; the per-IP ceilings are high and only slow a script.
+# School WiFi puts everyone behind one IP, so a limit must never refuse a right
+# answer: a valid code, the right PIN, or the admin password from a laptop that
+# has logged in before. The limits only refuse further WRONG guesses.
 # Guessing is hopeless anyway: 31^6 = 887M codes, 10+ character admin password.
 login_fail_session = RateLimiter(5, 600)
 login_fail_ip      = RateLimiter(100, 600)
@@ -554,7 +559,7 @@ def ballot(poll_id):
                 return render_template("thank_you.html", poll=poll, receipt=mine)
             bc = find_code(poll, code)
             use = code_use(poll_id, bc) if bc else None
-            if code_guessing_blocked():
+            if bc is None and code_guessing_blocked():
                 code_error = "Too many wrong codes from this phone. Wait a few minutes, or ask the organizer."
                 code = ""
             elif bc is None:
@@ -569,10 +574,10 @@ def ballot(poll_id):
     if poll.require_pin and not pin_ok(poll):
         pin = re.sub(r"\D", "", request.args.get("pin", ""))[:8]
         if pin:
-            if code_guessing_blocked():
-                pin_error = "Too many wrong tries from this phone. Wait a few minutes, or ask the organizer."
-            elif pin == poll.room_pin:
+            if pin == poll.room_pin:
                 accept_pin(poll, pin)
+            elif code_guessing_blocked():
+                pin_error = "Too many wrong tries from this phone. Wait a few minutes, or ask the organizer."
             else:
                 note_wrong_code(poll_id)
                 pin_error = "That isn't the room PIN. Check the number on the screen."
@@ -601,15 +606,20 @@ def slip(code):
     code = normalize_code(code or request.args.get("code"))
     if not code:
         return render_template("slip.html", code="", polls=[], error=None)
-    if code_guessing_blocked():
-        return render_template("slip.html", code="", polls=[],
-                               error="Too many wrong codes from this phone. Wait a few minutes, or ask the organizer.")
     bc = BallotCode.query.filter_by(code=code).first()
+    polls = (Poll.query.filter_by(book_id=bc.book_id, is_open=True).order_by(Poll.created_at).all()
+             if bc else [])
+    if not polls and not Poll.query.filter_by(is_open=True, require_code=True).first():
+        # Nothing to vote in: say the same for any code, so the slip page can't be
+        # used to test made-up codes while no poll is open.
+        return render_template("slip.html", code=code, polls=[], error=None)
     if bc is None:
+        if code_guessing_blocked():
+            return render_template("slip.html", code="", polls=[],
+                                   error="Too many wrong codes from this phone. Wait a few minutes, or ask the organizer.")
         note_wrong_code(0)
         return render_template("slip.html", code="", polls=[],
                                error="That code isn't valid. Check it against your slip.")
-    polls = Poll.query.filter_by(book_id=bc.book_id, is_open=True).order_by(Poll.created_at).all()
     if len(polls) == 1:
         return redirect(url_for("ballot", poll_id=polls[0].id, code=code))
     return render_template("slip.html", code=code, polls=polls, error=None)
@@ -664,7 +674,7 @@ def vote(poll_id):
 
     device = device_id()
     if poll.require_code:
-        if code_guessing_blocked():
+        if find_code(poll, code) is None and code_guessing_blocked():
             flash("Too many wrong codes from this phone. Wait a few minutes, or ask the organizer.", "error")
             return redirect(url_for("ballot", poll_id=poll_id))
         # Claim the code and store the ballot in one transaction: the UPDATE
@@ -734,19 +744,44 @@ def admin_required(f):
     return decorated
 
 
+ADMIN_DEVICE_COOKIE  = "rcv_admin_device"
+ADMIN_DEVICE_MAX_AGE = 365 * 24 * 3600
+
+
+def _admin_device_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt="admin-device")
+
+
+def trusted_admin_device():
+    tok = request.cookies.get(ADMIN_DEVICE_COOKIE, "")
+    if not tok:
+        return False
+    try:
+        return _admin_device_signer().loads(tok, max_age=ADMIN_DEVICE_MAX_AGE) == "admin"
+    except BadSignature:
+        return False
+
+
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     if request.method == "POST":
         ip, sk = client_ip(), session_key()
-        if login_fail_session.blocked(sk) or login_fail_ip.blocked(ip):
-            flash("Too many wrong passwords. Wait 10 minutes and try again.", "error")
+        # A laptop that logged in before is never locked out, so a student
+        # flooding wrong passwords from the same WiFi can't stop the organizer.
+        if not trusted_admin_device() and (login_fail_session.blocked(sk) or login_fail_ip.blocked(ip)):
+            flash("Too many wrong passwords on this network. Wait 10 minutes, or log in from a "
+                  "laptop that has logged in to admin before.", "error")
             return render_template("admin_login.html"), 429
         if ADMIN_PASSWORD and hmac.compare_digest(
                 request.form.get("password", "").encode(), ADMIN_PASSWORD.encode()):
             session.clear()
             session.permanent = True      # stays logged in when the laptop lid closes
             session["admin_logged_in"] = True
-            return redirect(url_for("admin_home"))
+            resp = make_response(redirect(url_for("admin_home")))
+            resp.set_cookie(ADMIN_DEVICE_COOKIE, _admin_device_signer().dumps("admin"),
+                            max_age=ADMIN_DEVICE_MAX_AGE, httponly=True, samesite="Lax",
+                            secure=COOKIE_SECURE)
+            return resp
         login_fail_session.hit(sk)
         login_fail_ip.hit(ip)
         flash("Incorrect password.", "error")
@@ -850,6 +885,7 @@ def admin_poll(poll_id):
         "picks": [labels.get(fid, "(removed film)") for fid in json.loads(b.ranking)],
     } for b in ballots]
     shared_phones = sum(1 for n in per_phone.values() if n > 1)
+    codeless = sum(1 for b in ballots if not b.voided and b.code_id is None)
     timeline, peak = ballots_per_minute(ballots)
 
     stats = book_stats(poll)
@@ -872,7 +908,7 @@ def admin_poll(poll_id):
         books=CodeBook.query.order_by(CodeBook.created_at.desc()).all(),
         import_sources=import_sources(poll),
         ever_opened=ever_opened, grace=GRACE_SECONDS, grace_left=grace_left,
-        tie_places=tie_places, shared_phones=shared_phones,
+        tie_places=tie_places, shared_phones=shared_phones, codeless=codeless,
         wrong_codes=wrong_codes_seen.get(poll_id, 0),
         printed=stats["printed"], unprinted=stats["unprinted"],
         public_url_warning=public_url_warning(),
@@ -1037,11 +1073,23 @@ def admin_set_book(poll_id):
 @admin_required
 def admin_toggle_pin(poll_id):
     poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "turning the room PIN on or off")
+    if stop:
+        return stop
     poll.require_pin = not poll.require_pin
-    poll.room_pin = new_pin() if poll.require_pin and poll.is_open else poll.room_pin
     db.session.commit()
-    flash("Room PIN on. Show it on the screen when voting opens." if poll.require_pin
-          else "Room PIN off.", "success")
+    flash("Room PIN on. A new PIN is made each time you open the poll; it shows on the voting screen."
+          if poll.require_pin else "Room PIN off.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
+@app.route("/admin/polls/<int:poll_id>/lockouts/clear", methods=["POST"])
+@admin_required
+def admin_clear_lockouts(poll_id):
+    for lim in (bad_code_session, bad_code_ip, login_fail_session, login_fail_ip):
+        lim.hits.clear()
+    wrong_codes_seen.pop(poll_id, None)
+    flash("Lockouts cleared. Every phone can try codes and PINs again.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
@@ -1217,8 +1265,10 @@ def admin_import_winners(poll_id):
         return redirect(url_for("admin_poll", poll_id=poll_id) + "#import")
 
     max_order = db.session.query(db.func.max(Film.sort_order)).filter_by(poll_id=poll_id).scalar() or 0
-    existing = {f.source for f in Film.query.filter_by(poll_id=poll_id) if f.source}
-    added, skipped, ties, refused = 0, 0, [], []
+    here = Film.query.filter_by(poll_id=poll_id).all()
+    by_source = {(f.source_poll_id, f.source_film_id): f for f in here if f.source_poll_id}
+    old_text = {f.source for f in here if f.source and not f.source_poll_id}   # imported before ids were kept
+    added, updated, kept, ties, refused, dropped, short = 0, 0, 0, [], [], [], []
     for sid in source_ids:
         src = db.session.get(Poll, sid)
         if src is None or src.id == poll.id:
@@ -1229,29 +1279,50 @@ def admin_import_winners(poll_id):
         films = poll_films(src.id)
         by_id = {f.id: f for f in films}
         placements, _, _ = compute_results(src, films)
+        if len(placements) < top:
+            short.append(f"{src.name} has only {len(placements)} placed")
+        winners = set()
         for p in placements[:top]:
             f = by_id[p["film_id"]]
+            winners.add(f.id)
             source = f"{ordinal(p['place'])} place, {src.name}"
-            if source in existing:
-                skipped += 1
-                continue
             if any(r["note"] for r in p["rounds"]):
                 ties.append(f"{ordinal(p['place'])} in {src.name}")
+            mine = by_source.get((src.id, f.id))
+            if mine:
+                if mine.source != source:
+                    mine.source = source
+                    updated += 1
+                else:
+                    kept += 1
+                continue
+            if source in old_text:
+                kept += 1
+                continue
             max_order += 1
-            db.session.add(Film(poll_id=poll_id, title=f.title, student=f.student, genre=f.genre,
-                                semester=f.semester, class_num=f.class_num, professor=f.professor,
-                                sort_order=max_order, source=source))
-            existing.add(source)
+            film = Film(poll_id=poll_id, title=f.title, student=f.student, genre=f.genre,
+                        semester=f.semester, class_num=f.class_num, professor=f.professor,
+                        sort_order=max_order, source=source, source_poll_id=src.id, source_film_id=f.id)
+            db.session.add(film)
+            by_source[(src.id, f.id)] = film
             added += 1
+        dropped += [f.title for (spid, sfid), f in by_source.items()
+                    if spid == src.id and sfid not in winners and f.id]
     db.session.commit()
     msg = f"{added} film(s) imported."
-    if skipped:
-        msg += f" {skipped} already here, skipped."
+    if updated:
+        msg += f" {updated} place(s) updated."
+    if kept:
+        msg += f" {kept} already here."
+    if short:
+        msg += f" {'; '.join(short)}."
+    if dropped:
+        msg += f" No longer in the top {top}, remove if you want: {', '.join(dropped)}."
     if refused:
         msg += f" Not imported, still open or counting: {', '.join(refused)}."
     if ties:
         msg += f" Decided by a tie-break: {', '.join(ties)}. Check those results before the showcase."
-    flash(msg, "error" if ties or refused else "success")
+    flash(msg, "error" if ties or refused or dropped else "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
@@ -1285,6 +1356,28 @@ def admin_void_ballot(poll_id, ballot_id):
     b.voided_at = datetime.utcnow() if b.voided else None
     db.session.commit()
     flash(f"Ballot #{b.id} {'voided. It no longer counts' if b.voided else 'restored. It counts again'}.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id) + "#ballots")
+
+
+@app.route("/admin/polls/<int:poll_id>/ballots/void-bulk", methods=["POST"])
+@admin_required
+def admin_void_bulk(poll_id):
+    """Undo a burst in one click: every ballot in one minute, or every ballot without a code."""
+    Poll.query.get_or_404(poll_id)
+    live = Ballot.query.filter_by(poll_id=poll_id, voided=False).all()
+    minute = request.form.get("minute", "")
+    if request.form.get("nocode") == "1":
+        hit, what = [b for b in live if b.code_id is None], "without a code"
+    elif minute:
+        hit = [b for b in live if local_time(b.submitted_at).strftime("%Y-%m-%dT%H:%M") == minute]
+        what = f"sent at {minute[-5:]}"
+    else:
+        hit, what = [], ""
+    now = datetime.utcnow()
+    for b in hit:
+        b.voided, b.voided_at = True, now
+    db.session.commit()
+    flash(f"{len(hit)} ballot(s) {what} voided. Each can be restored from the list.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id) + "#ballots")
 
 

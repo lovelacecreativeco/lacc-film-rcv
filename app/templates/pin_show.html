@@ -12,6 +12,8 @@
   .eyebrow { font-size: clamp(1rem, 1.8vw, 1.9rem); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
   .eyebrow.open { color: var(--success); }
   .eyebrow.wait { color: var(--muted); }
+  .eyebrow.closed { color: var(--error); }
+  .qr-box, .how, .url { transition: opacity 0.4s ease; }
   .poll-name { font-size: clamp(2rem, 4.4vw, 4.8rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; margin: 1.2vh 0 3.5vh; }
   .how { font-size: clamp(1.1rem, 2.1vw, 2.2rem); line-height: 1.4; }
   .url { font-size: clamp(1.1rem, 2.1vw, 2.2rem); font-weight: 800; color: var(--accent); word-break: break-all; margin-top: 1.2vh; }
@@ -32,6 +34,9 @@
     <div data-live="state">
       {% if poll.is_open %}
       <div class="eyebrow open">Voting is open</div>
+      {% elif poll.closed_at %}
+      <div class="eyebrow closed">Voting is closed</div>
+      <style>.qr-box { opacity: 0.12; } #qr { visibility: hidden; } .how, .url { opacity: 0.35; }</style>
       {% else %}
       <div class="eyebrow wait">Voting opens soon</div>
       {% endif %}

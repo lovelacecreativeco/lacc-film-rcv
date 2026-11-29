@@ -125,8 +125,11 @@ def test_wrong_codes_are_rate_limited_per_phone():
     guesser = app.test_client()
     for i in range(10):
         cast(pid, [ids[0]], code=f"ZZZZ{i:02d}", client=guesser)
-    # the guessing phone is now refused, even with a real code
-    assert not cast(pid, [ids[0]], code=codes[0], client=guesser).headers["Location"].endswith("/thanks")
+    # further wrong guesses are refused without being checked...
+    html = guesser.get(f"/poll/{pid}?code=ZZZZ99").get_data(as_text=True)
+    assert "Too many wrong codes" in html
+    # ...but a real code always works (round 4 F1: never refuse a right answer)
+    assert cast(pid, [ids[0]], code=codes[0], client=guesser).headers["Location"].endswith("/thanks")
 
 
 def test_one_student_cannot_lock_out_the_room():
@@ -583,3 +586,138 @@ def test_voting_screen_shows_poll_qr_and_pin():
     assert c.get(f"/admin/polls/{pid}/pin/show").headers["Location"].endswith(f"/admin/polls/{pid}/show")
     # students can't see the PIN screen
     assert app.test_client().get(f"/admin/polls/{pid}/show").status_code == 302
+
+
+def test_scripted_flood_never_blocks_a_valid_code_or_pin():
+    # Round 4 F1: 1001 wrong codes from new sessions on one IP, then a real slip and the PIN still work.
+    pid, ids, codes = make_poll(require_pin=True)
+    for i in range(1001):
+        app.test_client().get(f"/poll/{pid}?code=ZZ{i:04d}")
+    phone = app.test_client()
+    html = phone.get(f"/poll/{pid}?code={codes[0]}&pin=4321").get_data(as_text=True)
+    assert 'id="ballot-form"' in html
+    tok = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    r = phone.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok, "code": codes[0]})
+    assert r.headers["Location"].endswith("/thanks")
+    assert "Too many wrong" in app.test_client().get(f"/poll/{pid}?code=ZZZZZZ").get_data(as_text=True)
+
+
+def test_clear_lockouts():
+    c = admin_client()
+    pid, ids, codes = make_poll()
+    for i in range(1001):
+        app.test_client().get(f"/poll/{pid}?code=ZZ{i:04d}")
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/lockouts/clear", data={"csrf_token": tok})
+    assert "valid for this poll" in app.test_client().get(f"/poll/{pid}?code=ZZZZZZ").get_data(as_text=True)
+
+
+def test_slip_page_says_the_same_for_any_code_when_nothing_is_open():
+    pid, ids, codes = make_poll(open_=False)
+    real = app.test_client().get(f"/v/{codes[0]}").get_data(as_text=True)
+    fake = app.test_client().get("/v/ZZZZZZ").get_data(as_text=True)
+    assert "Keep your slip" in real and "Keep your slip" in fake
+
+
+def test_organizer_laptop_logs_in_during_a_password_flood():
+    # Round 4 F4
+    laptop = admin_client()                       # has logged in before
+    tok = csrf_from(laptop, f"/admin")
+    laptop.post("/admin/logout", data={"csrf_token": tok})
+    for _ in range(101):
+        c = app.test_client()
+        c.post("/admin/login", data={"password": "nope", "csrf_token": csrf_from(c, "/admin/login")})
+    stranger = app.test_client()
+    r = stranger.post("/admin/login", data={"password": PW, "csrf_token": csrf_from(stranger, "/admin/login")})
+    assert r.status_code == 429
+    r = laptop.post("/admin/login", data={"password": PW, "csrf_token": csrf_from(laptop, "/admin/login")})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/admin")
+
+
+def test_pin_toggle_locked_while_open():
+    c = admin_client()
+    pid, ids, codes = make_poll(require_pin=True)
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/pin", data={"csrf_token": tok})
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        assert p.require_pin and p.room_pin == "4321"
+
+
+def test_voting_screen_says_closed_after_close():
+    c = admin_client()
+    pid, ids, codes = make_poll(require_code=False, codes=0, open_=False)
+    assert "Voting opens soon" in c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/open", data={"csrf_token": tok})
+    c.post(f"/admin/polls/{pid}/close", data={"csrf_token": tok})
+    assert "Voting is closed" in c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
+
+
+def test_reimport_updates_places_after_voids():
+    # Round 4 F5
+    c = admin_client()
+    cls, ids, codes = make_poll(films=("A", "B", "C", "D"), codes=8)
+    for rk in ([ids[0]], [ids[0]], [ids[0]], [ids[1]], [ids[1]], [ids[2]], [ids[3]], [ids[3]]):
+        cast(cls, rk, code=codes.pop())
+    with app.app_context():
+        db.session.get(Poll, cls).is_open = False; db.session.commit()
+    fin, _, _ = make_poll(films=(), codes=0, open_=False)
+    tok = csrf_from(c, f"/admin/polls/{fin}")
+    c.post(f"/admin/polls/{fin}/import", data={"source": str(cls), "top": "2", "csrf_token": tok})
+    with app.app_context():
+        assert sorted(f.title for f in Film.query.filter_by(poll_id=fin)) == ["A", "B"] or \
+               sorted(f.title for f in Film.query.filter_by(poll_id=fin)) == ["A", "D"]
+        # void every ballot for A: A drops out
+        for b in Ballot.query.filter_by(poll_id=cls).all():
+            if json.loads(b.ranking) == [ids[0]]:
+                b.voided = True
+        db.session.commit()
+    r = c.post(f"/admin/polls/{fin}/import", data={"source": str(cls), "top": "2", "csrf_token": tok},
+               follow_redirects=True)
+    html = r.get_data(as_text=True)
+    assert "No longer in the top 2" in html and "A" in html
+    with app.app_context():
+        titles = [f.title for f in Film.query.filter_by(poll_id=fin)]
+        assert len(titles) == len(set(titles)) == 3          # B and D now, A listed as dropped
+        b = Film.query.filter_by(poll_id=fin, title="B").first()
+        assert b.source.endswith("place, Test")
+
+
+def test_import_says_when_a_poll_has_fewer_placed():
+    c = admin_client()
+    cls, ids, codes = make_poll(films=("A", "B"), codes=2)
+    cast(cls, [ids[0]], code=codes[0])
+    with app.app_context():
+        db.session.get(Poll, cls).is_open = False; db.session.commit()
+    fin, _, _ = make_poll(films=(), codes=0, open_=False)
+    tok = csrf_from(c, f"/admin/polls/{fin}")
+    html = c.post(f"/admin/polls/{fin}/import", data={"source": str(cls), "top": "3", "csrf_token": tok},
+                  follow_redirects=True).get_data(as_text=True)
+    assert "has only" in html
+
+
+def test_void_ballots_without_a_code_after_switching_to_guarded():
+    # Round 4 F3
+    c = admin_client()
+    pid, ids, _ = make_poll(require_code=False, codes=0)
+    for _ in range(5):
+        cast(pid, [ids[0]])
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/close", data={"csrf_token": tok})
+    c.post(f"/admin/polls/{pid}/codes/require", data={"mode": "codes", "csrf_token": tok})
+    assert "without a code" in c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+    c.post(f"/admin/polls/{pid}/ballots/void-bulk", data={"nocode": "1", "csrf_token": tok})
+    assert counted(pid) == 0
+
+
+def test_void_one_minute():
+    c = admin_client()
+    pid, ids, _ = make_poll(require_code=False, codes=0)
+    for _ in range(4):
+        cast(pid, [ids[0]])
+    with app.app_context():
+        minute = rcv.local_time(Ballot.query.filter_by(poll_id=pid).first().submitted_at).strftime("%Y-%m-%dT%H:%M")
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/ballots/void-bulk", data={"minute": minute, "csrf_token": tok})
+    assert counted(pid) <= 1     # a test running across a minute boundary may leave one

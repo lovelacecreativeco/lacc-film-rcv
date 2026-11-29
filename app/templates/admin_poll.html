@@ -145,6 +145,13 @@
     <span class="badge badge-purple">{{ films | length }} film{{ 's' if films | length != 1 }}</span>
     <span style="font-size:0.78rem; color:var(--muted);">Ballot link: <code>/poll/{{ poll.id }}</code></span>
   </div>
+  {% if wrong_codes %}
+  <form method="POST" action="/admin/polls/{{ poll.id }}/lockouts/clear" class="inline-form" style="margin:-0.5rem 0 1rem; font-size:0.8rem; color:var(--muted);">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <span>{{ wrong_codes }} wrong code{{ 's' if wrong_codes != 1 }} or PIN{{ 's' if wrong_codes != 1 }} tried. A student who can't get in can try again after you</span>
+    <button class="btn btn-ghost btn-sm">Clear lockouts</button>
+  </form>
+  {% endif %}
 
   {% if not ever_opened %}
   <ul class="checklist">
@@ -211,10 +218,11 @@
   <div class="section-label">Voting Mode</div>
   <div class="mode-switch" role="group" aria-label="Voting mode">
     {% for value, title, blurb in [
-      ("open", "Open", "Students scan the QR on the screen. One ballot per phone browser. Good for a class session."),
+      ("open", "Open", "Students scan the QR on the screen. A private window or second phone can vote again. Fine for a class session."),
       ("codes", "Guarded", "Each voter needs a printed one-time code. Use it when cheating is likely, like the showcase.")] %}
     {% set on = (value == "codes") == poll.require_code %}
-    <form method="POST" action="/admin/polls/{{ poll.id }}/codes/require">
+    <form method="POST" action="/admin/polls/{{ poll.id }}/codes/require"
+      {% if ballot_count and not on %}onsubmit="return confirm({{ ('This poll already has ' ~ ballot_count ~ ' counted ballot(s). They keep counting after the switch' ~ ('; you can void the ones without a code from the Ballots list.' if value == 'codes' else '.')) | tojson }})"{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="mode" value="{{ value }}">
       <button class="mode-opt {% if on %}on{% endif %}" {% if on or poll.is_open %}disabled{% endif %} aria-pressed="{{ 'true' if on else 'false' }}">
@@ -252,8 +260,8 @@
   <div class="warn-box">Codes are required but no code book is picked. Pick one below.</div>
   {% else %}
   <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
-    Anyone with the link can vote once <em>per browser</em>. A private window or a second phone counts as a new voter,
-    and the ballot list flags phones that send more than one. Add a room PIN below to keep out people who aren't in the room.
+    Anyone with the link can vote once <em>per browser</em>. A private window or a second phone counts as a new voter
+    and is not flagged; a burst shows up in the per-minute strip under Ballots. Add a room PIN below to make voting from outside the room harder.
   </p>
   {% endif %}
 
@@ -299,18 +307,21 @@
     {% endif %}
     <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
       Students type a 4-digit PIN shown on the voting screen{% if poll.require_code %}, on top of their code{% endif %}. It changes every time the poll opens,
-      so {% if poll.require_code %}a slip from another day or {% endif %}someone at home can't vote without being in the room.
+      which makes voting from home{% if poll.require_code %} or with a slip from another day{% endif %} harder. Anyone in the room can still text it to a friend,
+      so press New PIN halfway through a long session.
       {% if not poll.is_open %}A new PIN is made when you open the poll.{% endif %}
     </p>
   {% else %}
     <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
-      Off. Turn it on to keep out people who aren't in the room{% if poll.require_code %}, or when the same slips are used on more than one day{% endif %}.
+      Off. Turn it on to make voting from outside the room harder{% if poll.require_code %}, or when the same slips are used on more than one day{% endif %}.
     </p>
   {% endif %}
+  {% if not poll.is_open %}
   <form method="POST" action="/admin/polls/{{ poll.id }}/pin" style="margin-top:0.6rem;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn btn-ghost btn-sm">{% if poll.require_pin %}Turn room PIN off{% else %}Require a room PIN{% endif %}</button>
   </form>
+  {% endif %}
 </div>
 
 <!-- IRV Results (admin-only, only when closed and has ballots) -->
@@ -441,6 +452,15 @@
     Ballots per minute, oldest first. A tall red bar is a burst worth a look: compare it with how many people were in the room.
     Void a ballot to stop it counting. It stays in the list and can be restored.
   </p>
+  {% if poll.require_code and codeless %}
+  <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/void-bulk" class="warn-box" style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;"
+    onsubmit="return confirm('Void the {{ codeless }} ballot(s) sent without a code? Each can be restored from the list.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="nocode" value="1">
+    <span style="flex:1;">{{ codeless }} counted ballot{{ 's' if codeless != 1 }} came in while this poll was Open, without a code. They still count.</span>
+    <button class="btn btn-ghost btn-sm">Void ballots without a code</button>
+  </form>
+  {% endif %}
   {% if shared_phones %}
   <div class="warn-box">
     {{ shared_phones }} phone{{ 's' if shared_phones > 1 }} sent more than one ballot (marked in red, e.g. <span class="mono">#7 ×3</span>).
@@ -451,7 +471,15 @@
     {% for t in timeline %}
     <div class="tl-row"><span class="t">{{ t.minute.strftime('%-I:%M %p') }}</span>
       <span class="b {% if peak >= 8 and t.count >= peak * 0.8 %}hot{% endif %}" style="width:{{ t.pct * 0.8 }}%;"></span>
-      <span>{{ t.count }}</span></div>
+      <span>{{ t.count }}</span>
+      {% if peak >= 8 and t.count >= peak * 0.8 %}
+      <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/void-bulk" style="margin-left:auto;"
+        onsubmit="return confirm({{ ('Void every counted ballot sent at ' ~ t.minute.strftime('%-I:%M %p') ~ '? Each one can be restored from the list.') | tojson }})">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="minute" value="{{ t.minute.strftime('%Y-%m-%dT%H:%M') }}">
+        <button class="btn btn-ghost btn-sm" style="padding:0.15rem 0.5rem;">Void this minute</button>
+      </form>
+      {% endif %}</div>
     {% endfor %}
   </div>
   <div class="table-wrap">
@@ -700,6 +728,7 @@ setInterval(async () => {
 {% endif %}
 <script>
   const zone  = document.getElementById('upload-zone');
+  if (zone) {
   const input = document.getElementById('csv-file');
   const label = document.getElementById('csv-filename');
 
@@ -716,5 +745,6 @@ setInterval(async () => {
       label.textContent = e.dataTransfer.files[0].name;
     }
   });
+  }
 </script>
 {% endblock %}

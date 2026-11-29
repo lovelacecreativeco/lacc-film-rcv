@@ -18,7 +18,7 @@ Self-hosted, Docker-based. No student login required to vote.
 - **Voting screen** — one click puts a full-screen QR to the ballot, its short link and the room PIN on the projector. It updates by itself when you open the poll or make a new PIN
 - **One-time ballot codes** — print a slip per student (code + QR). Each code counts once per poll, so private windows, cleared cookies and second phones don't add votes
 - **Code books** — a named stack of slips for one audience (a class, the showcase crowd). Make and print it before any films exist; one slip works across every poll that uses the book (Day 1 and Day 2)
-- **Room PIN** (optional) — a 4-digit number on the projector, new each time the poll opens, so a slip only works for people in the room
+- **Room PIN** (optional) — a 4-digit number on the projector, new each time the poll opens, which makes voting from outside the room harder (anyone in the room can still text it, so press **New PIN** halfway through a long session)
 - **Import winners** — pull the top 3 (or N) from each class poll into the final showcase, with student, class and where each placed
 - **Ballot review** — every ballot listed with time, code and phone number (#7 ×3 flags one phone sending several ballots), a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
 - **Cookie-only mode** (optional, weaker) — one vote per browser, for informal polls
@@ -124,7 +124,7 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 
 1. Go to `/admin` and log in
 2. Click **Create Poll**. Give it a name, set the top-N picks (default 5) and pick a **Voting mode**:
-   - **Open** for a class session: no slips, students scan the QR on the screen. A private window or second phone can still vote again, and the ballot list flags phones that send more than one. Tick **room PIN** to keep out people who aren't in the room
+   - **Open** for a class session: no slips, students scan the QR on the screen. A private window or second phone can still vote again and is **not** flagged; only a burst in the per-minute strip shows it. Tick **room PIN** to make voting from outside the room harder
    - **Guarded** for the showcase, or wherever cheating is likely: each voter needs a printed one-time code
 3. Download the CSV template, fill in your film list and upload it
 4. Guarded only: under **Voting Mode**, check the code book (a new one is made with the poll, or pick an existing one), generate one code per expected voter plus ~15% spare, then **Print new slips** (QR + code, 3 per row)
@@ -159,10 +159,10 @@ To hide the results again, click the same button to toggle off.
 1. Make one book, e.g. `Fall 2026 Showcase audience`, and print its slips.
 2. Create `Showcase Day 1` and `Showcase Day 2` polls that both use it. Tick **Require a room PIN**.
 3. Hand out the slips at the door on either day. One slip votes once on Day 1 and once on Day 2. Someone who only comes on Day 1 simply doesn't vote on Day 2.
-4. When you open a poll, click **Show PIN on projector**. Students scan their slip and type the PIN. A slip from yesterday can't vote from home today, because the PIN is new each time a poll opens.
+4. Before you open a poll, click **Show voting screen** and put it on the projector. Students scan their slip and type the PIN. The PIN is new each time a poll opens, so a slip from yesterday is harder to use from home today.
 
 **Final showcase**
-1. Create the final poll, then use **Import winners from other polls**: tick the class polls and choose top 3. Each film shows where it placed (`1st place, Cinema 002 Best of Semester`). Running it again skips films already imported.
+1. Create the final poll, then use **Import winners from other polls**: tick the class polls and choose top 3. Each film shows where it placed (`1st place, Cinema 002 Best of Semester`). Running it again after you void ballots updates each film's place, adds films that moved into the top 3 and lists films that dropped out, so you can remove them.
 2. If a place was decided by a tie-break, the import says so. Check that result before the showcase.
 
 ---
@@ -172,8 +172,8 @@ To hide the results again, click the same button to toggle off.
 | What you see | What to do |
 |---|---|
 | A student's slip says "already used" but they didn't vote | Check the Ballots panel for that code. If it's someone else's ballot, Void it and hand the student a new slip |
-| "Too many wrong codes from this phone" | That phone typed 10 wrong codes in 10 minutes. Hand the student a new slip and let them use another phone, or wait 10 minutes |
-| "Too many wrong passwords" at `/admin/login` | That browser typed 5 wrong passwords. Use another browser, or wait 10 minutes. Restarting the stack clears every lockout |
+| "Too many wrong codes from this phone" | That phone (or someone on the same WiFi with a script) typed many wrong codes. A valid code or the right PIN always works anyway, so check the slip first. Click **Clear lockouts** on the poll page to reset |
+| "Too many wrong passwords" at `/admin/login` | Someone on this network typed many wrong passwords. A laptop that has logged in to admin before can always log in, so use that one, or wait 10 minutes. Restarting the stack clears every lockout |
 | One phone shows `#7 ×3` in the Ballots panel | One phone sent three ballots. It may be a lent phone; ask, and Void what doesn't belong |
 | QR codes on the slip page are missing | The QR library didn't load. Check the internet connection and reload before printing |
 | Slips point at an address students can't open | Set `PUBLIC_URL`, generate fresh codes and print those |

@@ -54,11 +54,11 @@
     <fieldset class="mode-pick">
       <legend>Voting mode</legend>
       <label class="mode-card">
-        <input type="radio" name="require_code" value="0" checked>
-        <span><strong>Open</strong> Students scan the QR on the screen. One ballot per phone browser. Good for a class session.</span>
+        <input type="radio" name="require_code" value="0" required>
+        <span><strong>Open</strong> Students scan the QR on the screen. No slips. A private window or a second phone can vote again, and it isn't flagged. Fine for a class session.</span>
       </label>
       <label class="mode-card">
-        <input type="radio" name="require_code" value="1">
+        <input type="radio" name="require_code" value="1" required>
         <span><strong>Guarded</strong> Each voter needs a printed one-time ballot code. Use it for the showcase, or wherever cheating is likely.</span>
       </label>
     </fieldset>

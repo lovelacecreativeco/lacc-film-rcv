@@ -14,7 +14,7 @@
   .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2.2vh; max-width: 1500px; width: 100%; margin: 0 auto; }
   .place {
     display: grid; grid-template-columns: clamp(4rem, 8vw, 9rem) 1fr; align-items: center;
-    border-top: 1px solid var(--border); padding-top: 2.2vh;
+    border-top: 1px solid var(--border); padding-top: 2.2vh; padding-bottom: 1vh;
     opacity: 0; transform: translateY(1.5vh); transition: opacity 0.6s ease, transform 0.6s ease;
   }
   .place.on { opacity: 1; transform: none; }
