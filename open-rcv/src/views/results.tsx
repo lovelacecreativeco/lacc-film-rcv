@@ -3,54 +3,75 @@ import type { C } from "../ctx";
 import { ordinal, type Poll, type ShownPlacement } from "../db";
 import { page } from "./layout";
 
-/** Round-by-round breakdown, shared by the public page and the admin page. */
-export function RoundsBreakdown({ placements }: { placements: ShownPlacement[] }) {
+const FULL_ROUNDS = 4; // the last few rounds get bars; earlier ones fold into one line each
+
+/** Round-by-round breakdown for ONE place, so a 40-entry poll stays a small page.
+ *  `base` is the page's own path; the place switcher links to `${base}?place=N#count`. */
+export function RoundsBreakdown({ placements, place, base }: { placements: ShownPlacement[]; place: number; base: string }) {
+  const p = placements.find((x) => x.place === place) ?? placements[0];
+  if (!p) return null;
+  const folded = p.rounds.length > FULL_ROUNDS + 1 ? p.rounds.slice(0, p.rounds.length - FULL_ROUNDS) : [];
+  const shown = p.rounds.slice(folded.length);
   return (
-    <>
-      {placements.map((p) => (
-        <div class="election">
-          <div class="election-head">
-            <span class="what">{ordinal(p.place)} place election</span>
-            <span class="who">→ {p.label}</span>
-          </div>
-          {p.rounds.map((rd, i) => {
-            const total = rd.total > 0 ? rd.total : 1;
-            return (
-              <div class="round-card">
-                <div class="round-header">
-                  <span class="round-num">Round {i + 1}</span>
-                  {rd.winner ? `${rd.winner} wins` : rd.eliminated.length ? `Eliminated: ${rd.eliminated.join(", ")}` : "Tally"}
-                </div>
-                {rd.note ? <div class="round-note">{rd.note[0].toUpperCase() + rd.note.slice(1)}</div> : null}
-                {rd.rows.map((row) => {
-                  const pct = Math.round((row.count / total) * 1000) / 10;
-                  return (
-                    <div class="bar-row">
-                      <div class="bar-label" title={row.title}>{row.title}{row.out ? <span class="elim-tag">OUT</span> : null}</div>
-                      <div class="bar-track">
-                        <div class={`bar-fill${row.win ? " winner-bar" : row.out ? " elim-bar" : ""}`} style={`width:${pct}%`}>{pct > 8 ? `${pct}%` : ""}</div>
-                      </div>
-                      <div class="bar-count">{row.count}</div>
-                    </div>
-                  );
-                })}
-                {rd.exhausted > 0 ? (
-                  <div class="bar-row" style="opacity:0.5;">
-                    <div class="bar-label">Exhausted ballots</div>
-                    <div class="bar-track"></div>
-                    <div class="bar-count">{rd.exhausted}</div>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+    <div id="count">
+      {placements.length > 1 ? (
+        <nav class="place-tabs" aria-label="Which place">
+          {placements.map((x) => (
+            <a href={`${base}?place=${x.place}#count`} aria-current={x.place === p.place ? "true" : undefined}>{ordinal(x.place)}</a>
+          ))}
+        </nav>
+      ) : null}
+      <div class="election">
+        <div class="election-head">
+          <span class="what">{ordinal(p.place)} place election</span>
+          <span class="who">→ {p.label}</span>
         </div>
-      ))}
-    </>
+        {folded.length ? (
+          <ol class="folded-rounds">
+            {folded.map((rd, i) => (
+              <li><span class="round-num">Round {i + 1}</span> {rd.eliminated.length ? `Out: ${rd.eliminated.join(", ")}` : "Tally"}
+                {rd.note ? <span class="round-note"> ({rd.note})</span> : null}</li>
+            ))}
+          </ol>
+        ) : null}
+        {shown.map((rd, j) => {
+          const i = folded.length + j;
+          const total = rd.total > 0 ? rd.total : 1;
+          return (
+            <div class="round-card">
+              <div class="round-header">
+                <span class="round-num">Round {i + 1}</span>
+                {rd.winner ? `${rd.winner} wins` : rd.eliminated.length ? `Eliminated: ${rd.eliminated.join(", ")}` : "Tally"}
+              </div>
+              {rd.note ? <div class="round-note">{rd.note[0].toUpperCase() + rd.note.slice(1)}</div> : null}
+              {rd.rows.map((row) => {
+                const pct = Math.round((row.count / total) * 1000) / 10;
+                return (
+                  <div class="bar-row">
+                    <div class="bar-label" title={row.title}>{row.title}{row.out ? <span class="elim-tag">OUT</span> : null}</div>
+                    <div class="bar-track">
+                      <div class={`bar-fill${row.win ? " winner-bar" : row.out ? " elim-bar" : ""}`} style={`width:${pct}%`}>{pct > 8 ? `${pct}%` : ""}</div>
+                    </div>
+                    <div class="bar-count">{row.count}</div>
+                  </div>
+                );
+              })}
+              {rd.exhausted > 0 ? (
+                <div class="bar-row" style="opacity:0.5;">
+                  <div class="bar-label">Exhausted ballots</div>
+                  <div class="bar-track"></div>
+                  <div class="bar-count">{rd.exhausted}</div>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
-export function ResultsPage(c: C, poll: Poll, placements: ShownPlacement[], ballots: number, entryCount: number) {
+export function ResultsPage(c: C, poll: Poll, placements: ShownPlacement[], ballots: number, entryCount: number, place = 1) {
   const b = c.get("brand").config;
   return page(c, { title: `${poll.name} results · ${b.name}`, head: <link rel="stylesheet" href="/results.css" /> }, (
     <>
@@ -77,9 +98,9 @@ export function ResultsPage(c: C, poll: Poll, placements: ShownPlacement[], ball
             ))}
           </div>
           <div class="card">
-            <details class="rounds">
+            <details class="rounds" open={place !== 1}>
               <summary>Show how the votes were counted</summary>
-              <RoundsBreakdown placements={placements} />
+              <RoundsBreakdown placements={placements} place={place} base={`/poll/${poll.id}/results`} />
             </details>
           </div>
         </>

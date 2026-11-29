@@ -94,6 +94,7 @@ export async function bookStats(c: C, poll: Poll) {
 /** A voter who loaded the ballot before Close may still submit for a short while. */
 export function inGrace(poll: Poll, use: CodeUse | null, now = Date.now()): boolean {
   if (poll.is_open) return true;
+  if (poll.results_visible) return false; // once results are public, the count never changes
   if (!(poll.require_code && poll.closed_at && use && use.opened_at)) return false;
   return use.opened_at <= poll.closed_at && now - poll.closed_at < GRACE_SECONDS * 1000; // strictly inside, so "0 seconds left" means no late ballot can land
 }
@@ -158,19 +159,27 @@ export function ordinal(n: number): string {
   return `${n}${s}`;
 }
 
-export function localTime(c: C, ms: number, opts: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" }): string {
-  try {
-    return new Intl.DateTimeFormat("en-US", { timeZone: c.env.DISPLAY_TZ || "UTC", ...opts }).format(new Date(ms));
-  } catch {
-    return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...opts }).format(new Date(ms));
+// Building an Intl.DateTimeFormat is slow; a page formats hundreds of times, so keep them.
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+function fmt(locale: string, tz: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${tz}|${JSON.stringify(opts)}`;
+  let f = fmtCache.get(key);
+  if (!f) {
+    try { f = new Intl.DateTimeFormat(locale, { timeZone: tz, ...opts }); }
+    catch { f = new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...opts }); }
+    fmtCache.set(key, f);
   }
+  return f;
+}
+
+export function localTime(c: C, ms: number, opts: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" }): string {
+  return fmt("en-US", c.env.DISPLAY_TZ || "UTC", opts).format(new Date(ms));
 }
 
 /** "2026-11-29T14:05" in the display time zone, for one-minute buckets. */
 export function localMinute(c: C, ms: number): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: c.env.DISPLAY_TZ || "UTC", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  const parts = fmt("en-CA", c.env.DISPLAY_TZ || "UTC", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).formatToParts(new Date(ms));
   const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
   return `${g("year")}-${g("month")}-${g("day")}T${g("hour")}:${g("minute")}`;

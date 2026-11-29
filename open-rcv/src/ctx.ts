@@ -27,6 +27,10 @@ export interface Session {
   rooms?: Record<string, [string, string]>;
   receipts?: Record<string, Receipt[]>;
   pending?: Record<string, string>;
+  voters?: Record<string, string>;
+  adminAt?: number;
+  adminFp?: string;
+  adminEpoch?: string;
   flash?: [string, string][];
 }
 

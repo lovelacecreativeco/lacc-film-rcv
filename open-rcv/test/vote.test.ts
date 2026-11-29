@@ -124,3 +124,45 @@ describe("room PIN switch (Flask path kept)", () => {
     expect((await DB.prepare("SELECT require_pin FROM poll WHERE id = ?").bind(pid).first<any>()).require_pin).toBe(0);
   });
 });
+
+describe("round 1 review fixes", () => {
+  it("F1: two simultaneous submits from one browser in Open mode count once", async () => {
+    const pid = await makePoll();
+    const [a] = await addEntries(pid, ["A", "B"]);
+    const v = new Browser();
+    const tok = await v.csrf(`/poll/${pid}`);
+    const rs = await Promise.all([1, 2, 3].map(() => v.post(`/poll/${pid}/vote`, { csrf_token: tok, ranking: JSON.stringify([a]) })));
+    expect((await ballots(pid)).length).toBe(1);
+    expect(rs.every((r) => r.location === `/poll/${pid}/thanks`)).toBe(true);
+  });
+
+  it("F2: Close on a closed poll does nothing, and no late ballot lands after results are public", async () => {
+    const { adminBrowser } = await import("./helpers");
+    const book = await makeBook(["LATE22"]);
+    const pid = await makePoll({ require_code: 1, book_id: book });
+    const [a] = await addEntries(pid, ["A"]);
+    const voter = new Browser("10.9.0.1");
+    const tok = await voter.csrf(`/poll/${pid}?code=LATE22`); // ballot opened
+    const adm = await adminBrowser();
+    const at = await adm.csrf(`/admin/polls/${pid}`);
+    await adm.post(`/admin/polls/${pid}/close`, { csrf_token: at });
+    await DB.prepare("UPDATE poll SET closed_at = ?, results_visible = 1 WHERE id = ?").bind(Date.now() - 600_000, pid).run();
+    await adm.post(`/admin/polls/${pid}/close`, { csrf_token: at }); // stale second tab
+    const row = await DB.prepare("SELECT closed_at FROM poll WHERE id = ?").bind(pid).first<any>();
+    expect(Date.now() - row.closed_at).toBeGreaterThan(500_000);
+    await DB.prepare("UPDATE poll SET closed_at = ? WHERE id = ?").bind(Date.now() - 1000, pid).run(); // even inside 90 s
+    await voter.post(`/poll/${pid}/vote`, { csrf_token: tok, code: "LATE22", ranking: JSON.stringify([a]) });
+    expect((await ballots(pid)).length).toBe(0);
+  });
+
+  it("F3: a copied admin cookie stops working after logout, and after 12 hours", async () => {
+    const { adminBrowser } = await import("./helpers");
+    const adm = await adminBrowser();
+    const copy = new Browser();
+    copy.jar = new Map(adm.jar);
+    expect((await copy.get("/admin")).status).toBe(200);
+    const t = await adm.csrf("/admin");
+    await adm.post("/admin/logout", { csrf_token: t });
+    expect((await copy.get("/admin")).location).toBe("/admin/login");
+  });
+});

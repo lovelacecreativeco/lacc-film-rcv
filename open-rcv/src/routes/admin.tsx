@@ -3,10 +3,10 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import {
-  adminPasswordProblem, clearSession, flash, isHttps, publicBase, publicUrlWarning, sess, touch,
+  ADMIN_SESSION_S, adminPasswordProblem, clearSession, flash, isHttps, publicBase, publicUrlWarning, sess, touch,
   type C, type Env,
 } from "../ctx";
-import { newCode, randomHex, safeEqual, sign, unsign } from "../crypto";
+import { hmacHex, newCode, randomHex, safeEqual, sign, unsign } from "../crypto";
 import { csvRecords, toCsv } from "../csv";
 import {
   all, bookStats, computeResults, count, db, DOOR_SECONDS, entryLabels, first, getPoll, GRACE_SECONDS, localMinute,
@@ -24,6 +24,21 @@ const ADMIN_DEVICE_COOKIE = "rcv_admin_device";
 const ADMIN_DEVICE_MAX_AGE = 365 * 24 * 3600;
 const SCREEN_MAX_AGE = 12 * 3600;
 const intParam = (v: string | undefined) => (/^\d{1,9}$/.test(v ?? "") ? Number(v) : NaN);
+
+// An admin session is good for 12 hours, for the current ADMIN_PASSWORD, and until the next
+// logout from any device (logout moves the epoch, so a copied cookie dies with it).
+async function adminFingerprint(c: C): Promise<string> {
+  return (await hmacHex(c.get("secret"), `admin-pw:${c.env.ADMIN_PASSWORD ?? ""}`)).slice(0, 16);
+}
+async function adminEpoch(c: C): Promise<string> {
+  const row = await first<{ value: string }>(c, "SELECT value FROM settings WHERE key = 'admin_epoch'");
+  return row?.value ?? "0";
+}
+async function adminSessionOk(c: C): Promise<boolean> {
+  const s = sess(c);
+  if (!s.admin || typeof s.adminAt !== "number" || c.get("now") - s.adminAt > ADMIN_SESSION_S * 1000) return false;
+  return s.adminFp === (await adminFingerprint(c)) && s.adminEpoch === (await adminEpoch(c));
+}
 
 async function trustedAdminDevice(c: C): Promise<boolean> {
   const tok = getCookie(c, ADMIN_DEVICE_COOKIE);
@@ -49,7 +64,11 @@ admin.post("/login", async (c) => {
   const typed = c.get("form").password ?? "";
   if (safeEqual(typed, c.env.ADMIN_PASSWORD!)) {
     clearSession(c);
-    touch(c).admin = true;
+    const s = touch(c);
+    s.admin = true;
+    s.adminAt = c.get("now");
+    s.adminFp = await adminFingerprint(c);
+    s.adminEpoch = await adminEpoch(c);
     setCookie(c, ADMIN_DEVICE_COOKIE, await sign(c.get("secret"), "admin-device", "admin"), {
       path: "/", maxAge: ADMIN_DEVICE_MAX_AGE, httpOnly: true, sameSite: "Lax", secure: isHttps(c),
     });
@@ -60,14 +79,18 @@ admin.post("/login", async (c) => {
   return AdminLogin(c);
 });
 
-admin.post("/logout", (c) => {
+admin.post("/logout", async (c) => {
+  if (await adminSessionOk(c)) await run(c, "INSERT INTO settings (key, value) VALUES ('admin_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", randomHex(8));
   clearSession(c);
   return c.redirect("/admin/login");
 });
 
 // Everything below needs the admin session.
 admin.use("*", async (c, next) => {
-  if (!sess(c).admin) return c.redirect("/admin/login");
+  if (!(await adminSessionOk(c))) {
+    if (sess(c).admin) clearSession(c);
+    return c.redirect("/admin/login");
+  }
   await next();
   c.header("Cache-Control", "no-store");
 });
@@ -194,6 +217,8 @@ admin.get("/polls/:id", async (c) => {
     placements, tiePlaces, book, bookPolls, books, sources, sharedPhones, codeless, qrGroups,
     graceLeft: stillCounting(poll, now), door, doorLeft: door ? Math.floor((poll.door_expires! - now) / 1000) : 0,
     urlWarning: publicUrlWarning(c),
+    place: Math.min(5, Math.max(1, parseInt(c.req.query("place") ?? "1", 10) || 1)),
+    allBallots: c.req.query("all") === "1",
   });
 });
 
@@ -219,7 +244,8 @@ admin.post("/polls/:id/open", async (c) => {
 admin.post("/polls/:id/close", async (c) => {
   const poll = await loadPoll(c);
   if (!poll) return notFound(c);
-  await run(c, "UPDATE poll SET is_open = 0, closed_at = ? WHERE id = ?", c.get("now"), poll.id);
+  if (!poll.is_open) { flash(c, "This poll is already closed.", "error"); return toPoll(c, poll.id); }
+  await run(c, "UPDATE poll SET is_open = 0, closed_at = ? WHERE id = ? AND is_open = 1", c.get("now"), poll.id);
   flash(c, `Poll closed. ${c.get("brand").config.words.voters[0].toUpperCase() + c.get("brand").config.words.voters.slice(1)} already on the ballot have ${GRACE_SECONDS} seconds to send it. Check the ballot list before revealing results.`);
   return toPoll(c, poll.id);
 });

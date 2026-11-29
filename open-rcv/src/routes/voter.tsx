@@ -24,6 +24,20 @@ const voterCookie = (c: C, pollId: number) => {
   const t = getCookie(c, cookieName(pollId)) ?? "";
   return UUID_RE.test(t) ? t : null;
 };
+/** One token per browser per poll, fixed when the ballot first loads. Two racing submits
+ *  carry the same token, so the UNIQUE (poll_id, voter_token) index refuses the second. */
+function pinVoterToken(c: C, pollId: number): string {
+  const existing = voterCookie(c, pollId) ?? sess(c).voters?.[pollId];
+  if (existing && UUID_RE.test(existing)) return existing;
+  const s = touch(c);
+  const t = uuid();
+  const keys = Object.keys(s.voters ?? {});
+  const voters: Record<string, string> = { ...(s.voters ?? {}) };
+  for (const k of keys.slice(0, Math.max(0, keys.length - 8))) delete voters[k];
+  voters[pollId] = t;
+  s.voters = voters;
+  return t;
+}
 const title = (c: C, t: string) => `${t} · ${c.get("brand").config.name}`;
 const intParam = (v: string | undefined) => (/^\d{1,9}$/.test(v ?? "") ? Number(v) : NaN);
 
@@ -194,6 +208,7 @@ voter.get("/poll/:id", async (c) => {
   }
 
   deviceId(c); // fix this phone's id now, so two racing submits share it
+  pinVoterToken(c, pollId); // and this browser's ballot token, so a double tap can only count once
   const entries = await pollEntries(c, pollId);
   return ballotPage(c, poll, entries, {
     alreadyVoted: votedHere && !poll.require_code, votedHere, code, codeError,
@@ -441,7 +456,8 @@ voter.get("/poll/:id/results", async (c) => {
   const placements = await computeResults(c, poll, entries);
   const ballots = await count(c, "SELECT COUNT(*) AS n FROM ballot WHERE poll_id = ? AND voided = 0", pollId);
   if (c.req.query("show")) return ResultsShow(c, poll, placements, ballots);
-  return ResultsPage(c, poll, placements, ballots, entries.length);
+  const place = Math.min(5, Math.max(1, parseInt(c.req.query("place") ?? "1", 10) || 1));
+  return ResultsPage(c, poll, placements, ballots, entries.length, place);
 });
 
 // ── Vote ─────────────────────────────────────────────────────────────────────
@@ -513,12 +529,18 @@ voter.post("/poll/:id/vote", async (c) => {
       flash(c, "This scan already sent a ballot. Each scan of the screen counts once.", "error");
       return c.redirect(`/poll/${pollId}`);
     }
-    token = voterCookie(c, pollId) ?? uuid();
+    const hadCookie = !!voterCookie(c, pollId);
+    token = pinVoterToken(c, pollId);
     try {
       await run(c, "INSERT INTO ballot (poll_id, voter_token, ranking, submitted_at, device_id, scan_nonce) VALUES (?, ?, ?, ?, ?, ?)",
         pollId, token, JSON.stringify(ranking), now, device, nonce);
     } catch (e) {
       if (!/UNIQUE/i.test(String(e))) throw e;
+      // A double tap: both submits left before the first answer came back, so neither had the voter
+      // cookie yet, and the other one counted. A second vote after that carries the cookie and is refused.
+      if (!nonce && !hadCookie && (await first(c, "SELECT id FROM ballot WHERE poll_id = ? AND voter_token = ?", pollId, token))) {
+        return c.redirect(`/poll/${pollId}/thanks`);
+      }
       flash(c, nonce ? "This scan already sent a ballot. Each scan of the screen counts once."
         : "A ballot has already been sent from this browser.", "error");
       return c.redirect(`/poll/${pollId}`);

@@ -36,3 +36,8 @@ details.rounds[open] > summary { color: var(--text); }
 .bar-fill.elim-bar { background: var(--control); }
 .bar-count { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
 .elim-tag { font-family: var(--mono); font-size: 0.62rem; font-weight: 700; color: var(--error); margin-left: 0.35rem; }
+.place-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.place-tabs a { font-family: var(--mono); font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; text-decoration: none; color: var(--muted); border: 1px solid var(--border); border-radius: var(--pill); padding: 0.45rem 0.9rem; min-height: 36px; display: inline-flex; align-items: center; }
+.place-tabs a[aria-current] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.folded-rounds { list-style: none; margin: 0 0 1rem; display: grid; gap: 0.3rem; font-size: 0.82rem; color: var(--muted); }
+.folded-rounds .round-num { margin-right: 0.4rem; }

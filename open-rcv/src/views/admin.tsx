@@ -152,7 +152,7 @@ export interface AdminPollData {
   stats: { total: number; used: number; printed: number; unprinted: number; onBallot: number };
   everOpened: boolean; placements: ShownPlacement[]; tiePlaces: number[]; book: Book | null; bookPolls: number;
   books: Book[]; sources: ImportSource[]; sharedPhones: number; codeless: number; qrGroups: { via: string; count: number }[];
-  graceLeft: number; door: string; doorLeft: number; urlWarning: string | null;
+  graceLeft: number; door: string; doorLeft: number; urlWarning: string | null; place: number; allBallots: boolean;
 }
 
 export function AdminPoll(c: C, d: AdminPollData) {
@@ -395,9 +395,9 @@ export function AdminPoll(c: C, d: AdminPollData) {
               </div>
             ))}
           </div>
-          <details class="rounds" open={d.tiePlaces.length > 0}>
+          <details class="rounds" open={d.tiePlaces.length > 0 || d.place !== 1}>
             <summary>Round-by-round breakdown</summary>
-            <RoundsBreakdown placements={d.placements} />
+            <RoundsBreakdown placements={d.placements} place={d.place} base={`/admin/polls/${poll.id}`} />
           </details>
         </div>
       ) : !poll.is_open && d.everOpened ? <div class="card muted" style="text-align:center;">No ballots have been sent yet.</div> : null}
@@ -460,7 +460,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
                 <table class="ballot-table">
                   <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Phone</th><th>Picks</th><th></th></tr></thead>
                   <tbody>
-                    {d.ballotRows.map((r) => (
+                    {(d.allBallots ? d.ballotRows : d.ballotRows.slice(0, 100)).map((r) => (
                       <tr class={r.voided ? "voided" : ""}>
                         <td class="mono">{r.id}</td>
                         <td class="mono">{localTime(c, r.at, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</td>
@@ -479,6 +479,9 @@ export function AdminPoll(c: C, d: AdminPollData) {
                   </tbody>
                 </table>
               </div>
+              {!d.allBallots && d.ballotRows.length > 100 ? (
+                <p class="muted small" style="margin-top:0.6rem;">Showing the newest 100 of {d.ballotRows.length}. <a href={`/admin/polls/${poll.id}?all=1#ballots`}>Show all</a></p>
+              ) : null}
               <a href={`/admin/polls/${poll.id}/ballots/export`} class="btn btn-ghost btn-sm" style="margin-top:0.75rem;">Export all ballots CSV</a>
             </>
           ) : <p class="muted small">No ballots yet.</p>}
