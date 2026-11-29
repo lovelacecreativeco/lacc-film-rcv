@@ -4,14 +4,15 @@
 {% block content %}
 <div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
   <div style="width:3.25rem; height:3.25rem; border-radius:50%; background:var(--accent); color:#000; font-size:1.6rem; font-weight:900; line-height:3.25rem; margin:0 auto 1rem;" aria-hidden="true">&#10003;</div>
-  <h2 style="color:var(--text); font-size:1.4rem; margin-bottom:0.6rem;">Your ballot is in</h2>
+  <div class="eyebrow" style="margin-bottom:0.6rem;">That's a wrap</div>
+  <h2 style="color:var(--text); font-size:2.4rem; margin-bottom:0.6rem;"><span class="hl">Your ballot is in</span></h2>
   <p style="color:var(--muted); max-width:400px; margin:0 auto; line-height:1.6;">
     It counts for <strong style="color:var(--text);">{{ poll.name }}</strong>.
     Results are revealed after voting closes.
   </p>
   {% if receipt %}
-  <div style="margin:1.5rem auto 0; max-width:360px; text-align:left; border:1px solid var(--border); border-radius:8px; padding:0.85rem 1rem; background:var(--bg);">
-    <div style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); margin-bottom:0.5rem;">Your receipt</div>
+  <div style="margin:1.5rem auto 0; max-width:360px; text-align:left; border:1px solid var(--border); border-radius:12px; padding:0.85rem 1rem; background:var(--bg);">
+    <div style="font-family:var(--mono); font-size:0.76rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--muted); margin-bottom:0.5rem;">Your receipt</div>
     <ol style="margin:0 0 0.6rem 1.2rem; font-size:0.92rem; line-height:1.6;">
       {% for t in receipt.picks %}<li>{{ t }}</li>{% endfor %}
     </ol>

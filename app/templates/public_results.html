@@ -41,7 +41,7 @@
   .winner-block {
     text-align: center;
     padding: 2.5rem 2rem;
-    background: linear-gradient(135deg, #1a1400 0%, #1a1a24 60%, #0e1a2a 100%);
+    background: linear-gradient(135deg, #241b04 0%, #1a1815 60%, #1a1815 100%);
     border: 2px solid var(--accent);
     border-radius: var(--radius);
     margin-bottom: 1.5rem;
@@ -53,7 +53,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: radial-gradient(ellipse at 50% 0%, rgba(253,188,90,0.08) 0%, transparent 70%);
+    background: radial-gradient(ellipse at 50% 0%, rgba(255,191,26,0.08) 0%, transparent 70%);
     pointer-events: none;
   }
 
@@ -76,9 +76,9 @@
     transition: border-color 0.15s;
   }
 
-  .standing-row.place-1 { border-color: var(--accent); background: #1a1400; }
-  .standing-row.place-2 { border-color: #aaaaaa; background: #141414; }
-  .standing-row.place-3 { border-color: #cd7f32; background: #140e00; }
+  .standing-row.place-1 { border-color: var(--accent); background: #241b04; }
+  .standing-row.place-2 { border-color: #aaaaaa; background: #1c1a17; }
+  .standing-row.place-3 { border-color: #cd7f32; background: #1e1408; }
 
   .standing-medal { font-size: 1.75rem; flex-shrink: 0; width: 2.5rem; text-align: center; }
 
@@ -153,6 +153,15 @@
     .bar-row { flex-wrap: wrap; gap: 0.2rem 0.6rem; }
     .bar-label { width: 100% !important; white-space: normal !important; }
   }
+  .results-poll-name { font-family: var(--mono); }
+  .results-title, .winner-name { font-family: var(--display); text-transform: uppercase; letter-spacing: 0; line-height: 1; }
+  .results-title { font-size: clamp(2.2rem, 8vw, 3.2rem); }
+  .winner-name { font-size: clamp(2.4rem, 9vw, 3.6rem); }
+  .results-stat .num { font-family: var(--display); font-size: 2rem; }
+  .results-stat .lbl, .winner-eyebrow, .standing-place { font-family: var(--mono); }
+  .standing-title { font-family: var(--display); text-transform: uppercase; font-size: 1.35rem; line-height: 1.05; }
+  .standing-row.place-1 .standing-title { font-size: 1.5rem; }
+  .standing-row, .rounds-toggle { border-radius: var(--radius); }
 </style>
 {% endblock %}
 

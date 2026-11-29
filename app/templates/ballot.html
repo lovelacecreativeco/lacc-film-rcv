@@ -57,8 +57,8 @@
     user-select: none;
   }
 
-  @media (hover: hover) { .film-option:hover { border-color: var(--accent2); background: #1c1c2a; } }
-  .film-option:active { background: #22223a; }
+  @media (hover: hover) { .film-option:hover { border-color: var(--accent2); background: #221f1b; } }
+  .film-option:active { background: #26231e; }
 
   .film-option .pick-icon {
     width: 1.9rem; height: 1.9rem; border-radius: 50%;
@@ -142,7 +142,7 @@
     background: none; border: none; cursor: pointer;
     font-family: inherit; padding: 0.2rem 0.4rem; border-radius: 4px;
   }
-  @media (hover: hover) { .review-edit:hover { background: #2a1e4a; } }
+  @media (hover: hover) { .review-edit:hover { background: #3a1c0c; } }
 
   .film-meta { font-size: 0.76rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.45; }
   .film-meta .dot { display:inline-block; width:0.55rem; height:0.55rem; border-radius:50%; margin-right:0.3rem; vertical-align:0; }
@@ -177,6 +177,20 @@
     .step-prompt { margin-bottom: 0.5rem !important; }
   }
   .door-input::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: 0; color: var(--muted); opacity: 0.7; }
+  /* LACC site look */
+  .poll-title { font-family: var(--display); font-weight: 800; text-transform: uppercase; font-size: clamp(2.1rem, 9vw, 3rem); line-height: 1; letter-spacing: -0.01em; margin-bottom: 0.5rem; }
+  .step-prompt .pick-num { font-family: var(--display); font-weight: 900; font-size: 2.6rem; }
+  .step-prompt .pick-label { font-family: var(--body); text-transform: none; font-size: 1.05rem; font-weight: 800; }
+  .step-label { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.76rem; }
+  .film-option { border-radius: var(--radius); background: var(--bg); }
+  .film-option.chosen { border-color: var(--accent); background: linear-gradient(90deg, rgba(255,191,26,0.10), var(--bg) 65%); }
+  .film-option .pick-icon { font-family: var(--display); font-size: 1rem; }
+  .film-option.chosen .pick-icon, .film-option:active .pick-icon { color: var(--bg); }
+  .btn-step { border-radius: var(--pill); font-weight: 800; }
+  .btn-step.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .review-num, .pick-tag .tag-num { font-family: var(--display); font-size: 1rem; }
+  .review-num { font-size: 1.15rem; }
+  .ballot-kicker { margin-bottom: 0.6rem; display: flex; align-items: center; gap: 0.5rem; }
 </style>
 {% endblock %}
 
@@ -184,6 +198,7 @@
 {% block content %}
 
 <div style="margin-bottom:1.5rem;">
+  <div class="eyebrow ballot-kicker">{% if poll.is_open %}<span class="rec-dot" aria-hidden="true"></span> Voting is open{% else %}Ballot{% endif %}</div>
   <div class="poll-title">{{ poll.name }}</div>
   {% if poll.description %}<div class="poll-desc">{{ poll.description }}</div>{% endif %}
 </div>

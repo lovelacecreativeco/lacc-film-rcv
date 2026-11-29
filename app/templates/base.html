@@ -6,75 +6,86 @@
   <title>{% block title %}Film RCV{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300;0,400;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@700;800;900&family=Overpass:wght@400;500;600;700;800&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#0e0d0c">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+    /* Tokens from lacccinematv.com (the "Tungsten" look): warm near-black, gold. */
     :root {
-      --bg:       #0f0f13;
-      --surface:  #1a1a24;
-      --border:   #2e2e40;
-      --accent:   #fdbc5a;   /* matches logo gold */
-      --accent2:  #7c6fcd;
-      --text:     #e4e4f0;
-      --muted:    #8888aa;
-      --success:  #4caf50;
-      --error:    #e57373;
-      --radius:   10px;
+      --bg:       #0e0d0c;
+      --surface:  #1a1815;
+      --surface2: #26231e;
+      --border:   #36322b;
+      --accent:   #ffbf1a;
+      --accent-hi:#ffd35c;
+      --accent2:  #c2410c;
+      --accent2-hi:#fdba74;
+      --text:     #f5f1ea;
+      --muted:    #b3ab9c;
+      --control:  #8a8172;
+      --success:  #46c27a;
+      --error:    #f0806e;
+      --radius:   12px;
+      --pill:     999px;
+      --display:  "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif;
+      --body:     "Overpass", "Segoe UI", system-ui, sans-serif;
+      --mono:     "Courier Prime", "Courier New", Courier, monospace;
+      --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      color-scheme: dark;
     }
 
     body {
-      font-family: "Public Sans", "Segoe UI", system-ui, sans-serif;
-      background: var(--bg);
+      font-family: var(--body);
+      background: var(--bg) var(--grain);
       color: var(--text);
       min-height: 100vh;
-      padding: 2rem 1rem;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
+    a { color: var(--accent); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-    .container { max-width: 780px; margin: 0 auto; }
-    body.compact { padding-top: 1rem; }
-    body.compact header { margin-bottom: 1.25rem; }
-    body.compact .header-tagline { display: none; }
-    body.compact .header-logo-svg, body.compact .header-logo-svg svg { width: 36px; height: 36px; }
-    body.compact .header-title { font-size: 0.98rem; }
-    @media (max-width: 480px) { body { padding-left: 1rem; padding-right: 1rem; } .card { padding: 1.1rem; } }
+    .container { max-width: 780px; margin: 0 auto; padding: 2rem 1rem; }
+    body.compact .container { padding-top: 1.5rem; }
+    @media (max-width: 480px) { .card { padding: 1.15rem; } }
 
-    header { text-align: center; margin-bottom: 2.5rem; }
-
-    .header-inner {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.9rem;
+    /* Site header: same bar as lacccinematv.com */
+    header.site {
+      display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+      padding: 0.8rem 1.25rem; border-bottom: 1px solid var(--border);
+      background: rgba(14, 13, 12, 0.88);
     }
-
-    .header-logo-svg {
-      width: 52px;
-      height: 52px;
-      flex-shrink: 0;
-    }
-
-    .header-text { text-align: left; }
-
+    .header-inner { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+    .header-logo-svg, .header-logo-svg svg { width: 38px; height: 38px; flex-shrink: 0; }
+    .header-text { text-align: left; min-width: 0; }
     .header-title {
-      font-size: 1.15rem;
-      font-weight: 800;
-      color: var(--text);
-      letter-spacing: -0.02em;
-      line-height: 1.15;
+      font-family: var(--display); font-weight: 800; font-size: 1.3rem;
+      text-transform: uppercase; letter-spacing: 0.01em; line-height: 1; color: var(--text);
     }
-
     .header-sub {
-      font-size: 0.75rem;
-      color: var(--muted);
-      font-weight: 400;
-      margin-top: 0.15rem;
-      letter-spacing: 0.01em;
+      font-family: var(--mono); font-size: 0.66rem; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.14em; margin-top: 0.25rem; white-space: nowrap;
     }
-
     .header-tagline {
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-top: 0.6rem;
+      font-family: var(--body); font-size: 0.82rem; font-weight: 700; color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--pill); padding: 0.35rem 0.9rem;
+      background: var(--surface); white-space: nowrap;
+    }
+    @media (max-width: 400px) { .header-tagline { display: none; } }
+
+    /* Shared site details */
+    .eyebrow, .mono {
+      font-family: var(--mono); font-size: 0.78rem; text-transform: uppercase;
+      letter-spacing: 0.1em; color: var(--muted);
+    }
+    .hl { background: var(--accent); color: var(--bg); padding: 0 0.12em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    .rec-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 10px #e5484d; vertical-align: middle; animation: rec-blink 1.4s steps(2) infinite; }
+    @keyframes rec-blink { 50% { opacity: 0.25; } }
+    @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+    .display-title {
+      font-family: var(--display); font-weight: 800; text-transform: uppercase;
+      letter-spacing: -0.01em; line-height: 1;
     }
 
     .card {
@@ -85,93 +96,109 @@
       margin-bottom: 1.25rem;
     }
 
-    h2 { font-size: 1.15rem; font-weight: 700; margin-bottom: 1rem; color: var(--accent); }
+    h2 {
+      font-family: var(--display); font-weight: 800; text-transform: uppercase;
+      font-size: 1.65rem; line-height: 1.05; letter-spacing: 0; margin-bottom: 1rem; color: var(--text);
+    }
 
     .btn {
-      display: inline-block; padding: 0.58rem 1.3rem; border-radius: 6px;
-      border: none; cursor: pointer; font-size: 0.88rem; font-weight: 600;
-      text-decoration: none; transition: opacity 0.15s; white-space: nowrap;
+      display: inline-block; padding: 0.68rem 1.4rem; border-radius: var(--pill);
+      border: 1px solid transparent; cursor: pointer; font-size: 0.92rem; font-weight: 800;
+      font-family: inherit; text-decoration: none; white-space: nowrap; line-height: 1.2;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
     }
-    .btn { font-family: inherit; }
-    .btn:hover { opacity: 0.82; }
-    .btn-primary   { background: var(--accent);  color: #000; }
-    .btn-secondary { background: var(--accent2); color: #fff; }
-    .btn-danger    { background: #c62828;        color: #fff; }
-    .btn-ghost     { background: transparent; border: 1px solid var(--border); color: var(--text); }
-    .btn-sm        { padding: 0.3rem 0.8rem; font-size: 0.78rem; }
+    .btn:hover { opacity: 0.9; }
+    .btn-primary   { background: var(--accent); color: var(--bg); border-color: var(--accent); box-shadow: 0 14px 32px -20px rgba(255, 191, 26, 0.7); }
+    .btn-primary:hover { background: var(--accent-hi); opacity: 1; }
+    .btn-secondary { background: var(--accent2); color: #fff; border-color: var(--accent2); }
+    .btn-danger    { background: #b42318; color: #fff; border-color: #b42318; }
+    .btn-ghost     { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .btn-ghost:hover { border-color: var(--control); opacity: 1; }
+    .btn-sm        { padding: 0.34rem 0.85rem; font-size: 0.8rem; }
+    .btn:disabled  { opacity: 0.45; cursor: not-allowed; }
 
     .flash-messages { margin-bottom: 1rem; }
     .flash {
-      padding: 0.7rem 1rem; border-radius: 6px; margin-bottom: 0.4rem; font-size: 0.88rem;
+      padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 0.4rem; font-size: 0.9rem;
     }
-    .flash.success { background: #1e3a1e; color: var(--success); border: 1px solid var(--success); }
-    .flash.error   { background: #3a1e1e; color: var(--error);   border: 1px solid var(--error); }
+    .flash.success { background: #14271b; color: var(--success); border: 1px solid #2b6b45; }
+    .flash.error   { background: #2e1712; color: var(--error);   border: 1px solid #7a3324; }
 
-    input[type="text"], input[type="password"], input[type="number"], textarea {
+    input[type="text"], input[type="password"], input[type="number"], input[type="datetime-local"], select, textarea {
       background: var(--bg); border: 1px solid var(--border); color: var(--text);
-      border-radius: 6px; padding: 0.58rem 0.85rem; font-size: 0.88rem; width: 100%;
+      border-radius: 10px; padding: 0.6rem 0.85rem; font-size: 0.9rem; width: 100%;
       font-family: inherit;
     }
-    input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
     textarea { resize: vertical; min-height: 60px; }
 
     .form-row   { display: flex; gap: 0.65rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 0.65rem; }
     .form-group { display: flex; flex-direction: column; gap: 0.3rem; flex: 1; min-width: 120px; }
 
     label {
-      font-size: 0.72rem; color: var(--muted); font-weight: 700;
-      text-transform: uppercase; letter-spacing: 0.06em;
+      font-family: var(--mono); font-size: 0.76rem; color: var(--muted); font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.08em;
+    }
+    /* A label that wraps a choice (radio card, checkbox) reads as body text, not a field label. */
+    label:has(input[type="radio"]), label:has(input[type="checkbox"]), label.mode-card {
+      font-family: var(--body); text-transform: none; letter-spacing: normal;
     }
 
     .badge {
-      display: inline-block; padding: 0.18rem 0.6rem; border-radius: 999px;
-      font-size: 0.72rem; font-weight: 700;
+      display: inline-block; padding: 0.2rem 0.65rem; border-radius: var(--pill);
+      font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em;
     }
-    .badge-open   { background: #1e3a1e; color: var(--success); }
-    .badge-closed { background: #3a1e1e; color: var(--error); }
-    .badge-purple { background: #2a1e4a; color: #b8a8ff; }
+    .badge-open   { background: #14271b; color: var(--success); }
+    .badge-closed { background: #2e1712; color: var(--error); }
+    .badge-purple { background: #3a1c0c; color: var(--accent2-hi); }
 
-    /* ── Pill chips ── */
+    /* Pill chips */
     .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
-
     .chip {
       display: inline-flex; align-items: center; gap: 0.3rem;
-      padding: 0.18rem 0.65rem; border-radius: 999px; font-size: 0.72rem;
+      padding: 0.18rem 0.65rem; border-radius: var(--pill); font-size: 0.72rem;
       font-weight: 700; border: 1px solid; white-space: nowrap;
     }
-
-    .chip-professor { background: #1e1a30; color: #c0a8ff; border-color: #7c6fcd; }
-    .chip-genre     { background: #0e2a2a; color: #5fd4c8; border-color: #2a8a80; }
-    .chip-semester  { background: #1e1800; color: #c8a840; border-color: #8a7020; }
+    .chip-professor { background: #2a1608; color: #fdba74; border-color: #9a3f10; }
+    .chip-genre     { background: #0e2422; color: #5fd4c8; border-color: #2a8a80; }
+    .chip-semester  { background: #261d02; color: #ffd35c; border-color: #8a6a10; }
 
     nav.admin-nav {
       display: flex; gap: 0.75rem; align-items: center; margin-bottom: 2rem;
       padding-bottom: 1rem; border-bottom: 1px solid var(--border); flex-wrap: wrap;
     }
-    nav.admin-nav .nav-title { font-weight: 700; color: var(--accent); flex: 1; font-size: 1rem; }
+    nav.admin-nav .nav-title {
+      font-family: var(--display); font-weight: 800; text-transform: uppercase;
+      color: var(--text); flex: 1; font-size: 1.5rem; line-height: 1;
+    }
 
     .section-label {
-      font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.09em; color: var(--muted); margin-bottom: 0.85rem;
+      font-family: var(--mono); font-size: 0.76rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.1em; color: var(--muted); margin-bottom: 0.85rem;
     }
 
     .action-grid { display: flex; gap: 0.65rem; flex-wrap: wrap; }
 
-    footer { text-align: center; color: var(--muted); font-size: 0.78rem; margin-top: 3rem; }
+    footer.site {
+      border-top: 1px solid var(--border); margin-top: 3rem; padding: 1.1rem 1.25rem;
+      display: flex; justify-content: space-between; gap: 0.5rem 1.5rem; flex-wrap: wrap;
+      font-family: var(--mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    }
+    footer.site a { color: var(--muted); text-decoration: none; }
+    footer.site a:hover { color: var(--accent); }
 
     code {
-      background: #1e1e30; color: var(--accent); padding: 0.1rem 0.4rem;
-      border-radius: 4px; font-size: 0.85em;
+      font-family: var(--mono); background: var(--surface2); color: var(--accent); padding: 0.1rem 0.4rem;
+      border-radius: 4px; font-size: 0.9em;
     }
   </style>
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
-<div class="container">
-  <header>
+  <header class="site">
     <div class="header-inner">
       <div class="header-logo-svg">
-        <svg width="48" height="48" viewBox="0 0 1758 1758" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:serif="http://www.serif.com/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+        <svg width="38" height="38" role="img" aria-label="LACC Cinema and Television logo" viewBox="0 0 1758 1758" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:serif="http://www.serif.com/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
     <g transform="matrix(1,0,0,1,-6860.6,-340.536)">
         <g transform="matrix(4.16667,0,0,4.16667,8613.94,980.166)">
             <g>
@@ -200,7 +227,7 @@
         </g>
         <g transform="matrix(4.16667,0,0,4.16667,7605.91,1012.26)">
             <g>
-                <path d="M0,99.293L0,0L85.991,49.646L0,99.293ZM31.976,-32.564C-13.428,-32.564 -50.235,4.243 -50.235,49.646C-50.235,95.05 -13.428,131.857 31.976,131.857C77.379,131.857 114.186,95.05 114.186,49.646C114.186,4.243 77.379,-32.564 31.976,-32.564" style="fill:rgb(253,188,90);fill-rule:nonzero;"/>
+                <path d="M0,99.293L0,0L85.991,49.646L0,99.293ZM31.976,-32.564C-13.428,-32.564 -50.235,4.243 -50.235,49.646C-50.235,95.05 -13.428,131.857 31.976,131.857C77.379,131.857 114.186,95.05 114.186,49.646C114.186,4.243 77.379,-32.564 31.976,-32.564" style="fill:rgb(255,191,26);fill-rule:nonzero;"/>
             </g>
         </g>
     </g>
@@ -213,6 +240,7 @@
     </div>
     <div class="header-tagline">Ranked Choice Voting</div>
   </header>
+<div class="container">
 
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
@@ -226,8 +254,11 @@
 
   {% block content %}{% endblock %}
 
-  <footer>LACC Cinema &amp; Television Department &mdash; Film RCV</footer>
 </div>
+<footer class="site">
+  <span>LACC Cinema &amp; Television &middot; Film RCV</span>
+  <a href="https://lacccinematv.com" target="_blank" rel="noopener">lacccinematv.com</a>
+</footer>
 {% block scripts %}{% endblock %}
 </body>
 </html>
