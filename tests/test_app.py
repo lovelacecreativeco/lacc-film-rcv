@@ -721,3 +721,77 @@ def test_void_one_minute():
     tok = csrf_from(c, f"/admin/polls/{pid}")
     c.post(f"/admin/polls/{pid}/ballots/void-bulk", data={"minute": minute, "csrf_token": tok})
     assert counted(pid) <= 1     # a test running across a minute boundary may leave one
+
+
+def scan_poll(require_code=False, codes=0):
+    pid, ids, made = make_poll(require_code=require_code, codes=codes)
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        p.require_scan, p.room_key = True, "k1"
+        db.session.commit()
+    return pid, ids, made
+
+
+def screen_link(pid, now=None):
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        return f"/in/{pid}/{rcv.scan_token(p, now)}"
+
+
+def test_scan_required_and_copied_link_does_not_vote():
+    pid, ids, _ = scan_poll()
+    friend = app.test_client()                         # got /poll/<id> from a group chat
+    assert "Scan the QR on the screen" in friend.get(f"/poll/{pid}").get_data(as_text=True)
+    assert not cast(pid, [ids[0]], client=friend).headers["Location"].endswith("/thanks")
+    phone = app.test_client()
+    r = phone.get(screen_link(pid))
+    assert r.headers["Location"].endswith(f"/poll/{pid}")      # clean link, no token
+    assert cast(pid, [ids[0]], client=phone).headers["Location"].endswith("/thanks")
+    assert counted(pid) == 1
+
+
+def test_old_screen_qr_expires():
+    import time as _t
+    pid, ids, _ = scan_poll()
+    stale = screen_link(pid, now=_t.time() - rcv.SCAN_STEP * rcv.SCAN_STEPS - 1)
+    phone = app.test_client()
+    assert "scan=expired" in phone.get(stale).headers["Location"]
+    assert "expired" in phone.get(f"/poll/{pid}?scan=expired").get_data(as_text=True)
+    assert not cast(pid, [ids[0]], client=phone).headers["Location"].endswith("/thanks")
+    forged = f"/in/{pid}/{int(_t.time() // rcv.SCAN_STEP)}-000000000000"
+    assert "scan=expired" in app.test_client().get(forged).headers["Location"]
+
+
+def test_reopening_needs_a_new_scan():
+    c = admin_client()
+    pid, ids, _ = scan_poll()
+    phone = app.test_client()
+    phone.get(screen_link(pid))
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/close", data={"csrf_token": tok})
+    c.post(f"/admin/polls/{pid}/open", data={"csrf_token": tok})
+    assert "Scan the QR on the screen" in phone.get(f"/poll/{pid}").get_data(as_text=True)
+
+
+def test_slip_then_screen_keeps_the_code():
+    pid, ids, codes = scan_poll(require_code=True, codes=3)
+    phone = app.test_client()
+    html = phone.get(f"/poll/{pid}?code={codes[0]}").get_data(as_text=True)
+    assert "Now scan the QR on the screen" in html
+    r = phone.get(screen_link(pid))
+    assert f"code={codes[0]}" in r.headers["Location"]
+    assert cast(pid, [ids[0]], code=codes[0], client=phone).headers["Location"].endswith("/thanks")
+
+
+def test_voting_screen_shows_rotating_link_and_room_setting():
+    c = admin_client()
+    pid, ids, _ = scan_poll()
+    html = c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
+    assert f"/in/{pid}/" in html and "photo or a shared link" in html
+    with app.app_context():
+        db.session.get(Poll, pid).is_open = False; db.session.commit()
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/room", data={"mode": "pin", "csrf_token": tok})
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        assert p.require_pin and not p.require_scan

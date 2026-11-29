@@ -18,7 +18,8 @@ Self-hosted, Docker-based. No student login required to vote.
 - **Voting screen** — one click puts a full-screen QR to the ballot, its short link and the room PIN on the projector. It updates by itself when you open the poll or make a new PIN
 - **One-time ballot codes** — print a slip per student (code + QR). Each code counts once per poll, so private windows, cleared cookies and second phones don't add votes
 - **Code books** — a named stack of slips for one audience (a class, the showcase crowd). Make and print it before any films exist; one slip works across every poll that uses the book (Day 1 and Day 2)
-- **Room PIN** (optional) — a 4-digit number on the projector, new each time the poll opens, which makes voting from outside the room harder (anyone in the room can still text it, so press **New PIN** halfway through a long session)
+- **Room check: scan the screen** (default for new polls) — the QR on the voting screen changes every 20 seconds. Scanning it marks that phone as in the room, then opens the plain ballot link, so a link pasted into a group chat or a photo of the screen stops working within about a minute. It does not stop someone in the room voting again from a private window; Guarded mode does
+- **Room PIN** (the other room check) — a 4-digit number on the projector, new each time the poll opens, which makes voting from outside the room harder (anyone in the room can still text it, so press **New PIN** halfway through a long session)
 - **Import winners** — pull the top 3 (or N) from each class poll into the final showcase, with student, class and where each placed
 - **Ballot review** — every ballot listed with time, code and phone number (#7 ×3 flags one phone sending several ballots), a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
 - **Cookie-only mode** (optional, weaker) — one vote per browser, for informal polls
@@ -124,7 +125,7 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 
 1. Go to `/admin` and log in
 2. Click **Create Poll**. Give it a name, set the top-N picks (default 5) and pick a **Voting mode**:
-   - **Open** for a class session: no slips, students scan the QR on the screen. A private window or second phone can still vote again and is **not** flagged; only a burst in the per-minute strip shows it. Tick **room PIN** to make voting from outside the room harder
+   - **Open** for a class session: no slips, students scan the QR on the screen. A private window or second phone can still vote again and is **not** flagged; only a burst in the per-minute strip shows it. Leave **Room check** on *Scan the screen* so a link shared in a group chat doesn't work
    - **Guarded** for the showcase, or wherever cheating is likely: each voter needs a printed one-time code
 3. Download the CSV template, fill in your film list and upload it
 4. Guarded only: under **Voting Mode**, check the code book (a new one is made with the poll, or pick an existing one), generate one code per expected voter plus ~15% spare, then **Print new slips** (QR + code, 3 per row)
@@ -177,6 +178,7 @@ To hide the results again, click the same button to toggle off.
 | One phone shows `#7 ×3` in the Ballots panel | One phone sent three ballots. It may be a lent phone; ask, and Void what doesn't belong |
 | QR codes on the slip page are missing | The QR library didn't load. Check the internet connection and reload before printing |
 | Slips point at an address students can't open | Set `PUBLIC_URL`, generate fresh codes and print those |
+| A student says "That QR code has expired" | Their phone was slow or they scanned a photo. Have them scan the screen again. Students without a camera can't vote with *Scan the screen*; switch that poll's room check to Room PIN while it's closed |
 | A student says the room PIN doesn't work | Check the PIN on the admin page or projector; if you clicked **New PIN**, they need the new one |
 | A slip opens "Voting isn't open right now" | No poll using that slip's code book is open. Open the right poll, or check the poll uses the right book |
 
@@ -293,6 +295,7 @@ To clear just the ballots for a specific poll without losing films, use **Clear 
 | `/admin/polls/<id>` | Admin | Manage a poll, codes, ballots (void/restore), IRV results |
 | `/admin/books` | Admin | Code books: make, print and manage slips |
 | `/admin/books/<id>/print` | Admin | Printable ballot slips with QR codes |
+| `/in/<id>/<token>` | Public | The changing link inside the voting-screen QR; marks the phone as in the room, then redirects to the ballot |
 | `/admin/polls/<id>/show` | Admin | Voting screen for the projector: QR to the ballot, short link, room PIN |
 
 ---

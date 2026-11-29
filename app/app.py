@@ -128,6 +128,8 @@ class Poll(db.Model):
     book_id         = db.Column(db.Integer, db.ForeignKey("code_book.id"), nullable=True)
     require_pin     = db.Column(db.Boolean, default=False, nullable=False)
     room_pin        = db.Column(db.String(8), nullable=True)    # new random PIN each time it opens
+    require_scan    = db.Column(db.Boolean, default=False, nullable=False)  # must scan the changing screen QR
+    room_key        = db.Column(db.String(32), nullable=True)   # new each time it opens; signs the screen QR
     top_n           = db.Column(db.Integer, default=5)
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
     films           = db.relationship("Film",       backref="poll", lazy=True, cascade="all, delete-orphan")
@@ -206,6 +208,8 @@ _COLUMN_UPGRADES = [
     ("poll",   "book_id",      "INTEGER"),
     ("poll",   "require_pin",  "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("poll",   "room_pin",     "VARCHAR(8)"),
+    ("poll",   "require_scan", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("poll",   "room_key",     "VARCHAR(32)"),
     ("film",   "source",       "VARCHAR(300) DEFAULT ''"),
     ("film",   "source_poll_id", "INTEGER"),
     ("film",   "source_film_id", "INTEGER"),
@@ -379,6 +383,45 @@ def accept_pin(poll, pin):
     pins = session.get("pins", {})
     pins[str(poll.id)] = pin
     session["pins"] = pins
+
+
+# ── Room check: the QR on the voting screen changes every SCAN_STEP seconds. ──
+# Scanning a fresh one marks this browser as in the room for this opening of the
+# poll, then sends it to the plain ballot link. A copied link carries nothing,
+# and a photo of the screen stops working within about a minute.
+SCAN_STEP  = 20
+SCAN_STEPS = 3          # a QR works for the step it was shown in and the next two
+
+
+def _scan_sig(poll, step):
+    msg = f"{poll.id}:{poll.room_key}:{step}".encode()
+    return hmac.new(app.secret_key.encode(), msg, "sha256").hexdigest()[:12]
+
+
+def scan_token(poll, now=None):
+    step = int((now or time.time()) // SCAN_STEP)
+    return f"{step}-{_scan_sig(poll, step)}"
+
+
+def scan_token_valid(poll, token, now=None):
+    if not poll.room_key:
+        return False
+    m = re.fullmatch(r"(\d{1,12})-([0-9a-f]{12})", token or "")
+    if not m:
+        return False
+    step, now_step = int(m.group(1)), int((now or time.time()) // SCAN_STEP)
+    return (0 <= now_step - step < SCAN_STEPS
+            and hmac.compare_digest(m.group(2), _scan_sig(poll, step)))
+
+
+def scan_ok(poll):
+    if not poll.require_scan:
+        return True
+    return bool(poll.room_key) and session.get("rooms", {}).get(str(poll.id)) == poll.room_key
+
+
+def room_ok(poll):
+    return pin_ok(poll) and scan_ok(poll)
 
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -582,7 +625,14 @@ def ballot(poll_id):
                 note_wrong_code(poll_id)
                 pin_error = "That isn't the room PIN. Check the number on the screen."
 
-    if code and pin_ok(poll):
+    need_scan = not scan_ok(poll)
+    if need_scan and code:
+        # Came from a slip: keep the code, so scanning the screen lands on the ballot.
+        pending = session.get("pending_codes", {})
+        pending[str(poll_id)] = code
+        session["pending_codes"] = pending
+
+    if code and room_ok(poll):
         use = code_use(poll_id, find_code(poll, code), create=True)
         if use.opened_at is None:
             use.opened_at = datetime.utcnow()
@@ -594,9 +644,26 @@ def ballot(poll_id):
         "ballot.html", poll=poll, films=films, top_n=poll.top_n,
         already_voted=voted_here and not poll.require_code,
         voted_here=voted_here, code=code, code_error=code_error,
-        need_pin=not pin_ok(poll), pin_error=pin_error,
+        need_pin=not pin_ok(poll), pin_error=pin_error, need_scan=need_scan,
+        scan_error=request.args.get("scan") == "expired",
         shared_meta=shared_meta(films),
     )
+
+
+@app.route("/in/<int:poll_id>/<token>")
+def scan_in(poll_id, token):
+    """The link inside the changing QR on the voting screen."""
+    poll = Poll.query.get_or_404(poll_id)
+    if not poll.is_open:
+        return redirect(url_for("ballot", poll_id=poll_id))
+    if not scan_token_valid(poll, token):
+        return redirect(url_for("ballot", poll_id=poll_id, scan="expired"))
+    rooms = session.get("rooms", {})
+    rooms[str(poll_id)] = poll.room_key
+    session["rooms"] = rooms
+    code = session.get("pending_codes", {}).get(str(poll_id))
+    # Plain link from here on: copying the address bar shares nothing useful.
+    return redirect(url_for("ballot", poll_id=poll_id, code=code or None))
 
 
 @app.route("/v", defaults={"code": ""})
@@ -670,6 +737,9 @@ def vote(poll_id):
 
     if not pin_ok(poll):
         flash("Enter the room PIN shown on the screen first.", "error")
+        return back
+    if not scan_ok(poll):
+        flash("Scan the QR code on the screen at the front first.", "error")
         return back
 
     device = device_id()
@@ -824,7 +894,8 @@ def admin_create_poll():
         return redirect(url_for("admin_home"))
     poll = Poll(name=name, description=desc, top_n=_read_top_n(),
                 require_code=request.form.get("require_code") == "1",
-                require_pin=request.form.get("require_pin") == "1",
+                require_pin=request.form.get("room") == "pin" or request.form.get("require_pin") == "1",
+                require_scan=request.form.get("room") == "scan",
                 shuffle=request.form.get("shuffle") == "1")
     if poll.require_code:
         choice = request.form.get("book", "new")
@@ -929,6 +1000,7 @@ def admin_open_poll(poll_id):
         return redirect(url_for("admin_poll", poll_id=poll_id))
     if poll.require_pin:
         poll.room_pin = new_pin()
+    poll.room_key = secrets.token_hex(8)      # every phone scans again after a reopen
     poll.is_open = True
     poll.results_visible = False
     poll.closed_at = None
@@ -1069,6 +1141,25 @@ def admin_set_book(poll_id):
     return redirect(url_for("admin_poll", poll_id=poll_id) + "#codes")
 
 
+@app.route("/admin/polls/<int:poll_id>/room", methods=["POST"])
+@admin_required
+def admin_room_check(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    stop = refuse_while_open(poll, "changing the room check")
+    if stop:
+        return stop
+    mode = request.form.get("mode")
+    if mode not in ("none", "pin", "scan"):
+        return redirect(url_for("admin_poll", poll_id=poll_id))
+    poll.require_pin, poll.require_scan = mode == "pin", mode == "scan"
+    db.session.commit()
+    flash({"none": "Room check off. Anyone with the link can vote.",
+           "pin": "Room PIN on. A new PIN is made each time you open the poll; it shows on the voting screen.",
+           "scan": "Scan the screen on. Students must scan the changing QR on the voting screen to vote."}[mode],
+          "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id) + "#pin")
+
+
 @app.route("/admin/polls/<int:poll_id>/pin", methods=["POST"])
 @admin_required
 def admin_toggle_pin(poll_id):
@@ -1115,8 +1206,10 @@ def admin_show_screen(poll_id):
     """Full-screen page for the projector: the poll's QR, its short link and the room PIN."""
     poll = Poll.query.get_or_404(poll_id)
     base = public_base()
+    scan = poll.require_scan and poll.is_open and poll.room_key
     return render_template("pin_show.html", poll=poll,
-                           poll_url=f"{base}/poll/{poll.id}",
+                           poll_url=f"{base}/in/{poll.id}/{scan_token(poll)}" if scan else f"{base}/poll/{poll.id}",
+                           scan_step=SCAN_STEP,
                            short_url=f"{base.split('://', 1)[-1]}/poll/{poll.id}",
                            url_warning=public_url_warning())
 

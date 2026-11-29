@@ -27,7 +27,8 @@
   .mode-title { display: block; font-weight: 800; font-size: 0.92rem; }
   .mode-opt.on .mode-title { color: var(--accent); }
   .mode-blurb { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.45; }
-  @media (max-width: 520px) { .mode-switch { grid-template-columns: 1fr; } }
+  .mode-switch.three { grid-template-columns: 1fr 1fr 1fr; }
+  @media (max-width: 520px) { .mode-switch, .mode-switch.three { grid-template-columns: 1fr; } }
 
   /* CSV upload zone */
   .upload-zone {
@@ -141,7 +142,7 @@
     <span class="badge badge-purple">{{ ballot_count }} ballot{{ 's' if ballot_count != 1 }}</span>
     {% if voided_count %}<span class="badge badge-closed">{{ voided_count }} voided</span>{% endif %}
     {% if poll.is_open and poll.require_code %}<span class="badge badge-purple">{{ on_ballot }} on the ballot now</span>{% endif %}
-    <span class="badge badge-purple">{% if poll.require_code %}Guarded: ballot codes{% else %}Open voting{% endif %}{% if poll.require_pin %} + room PIN{% endif %}</span>
+    <span class="badge badge-purple">{% if poll.require_code %}Guarded: ballot codes{% else %}Open voting{% endif %}{% if poll.require_scan %} + scan the screen{% elif poll.require_pin %} + room PIN{% endif %}</span>
     <span class="badge badge-purple">{{ films | length }} film{{ 's' if films | length != 1 }}</span>
     <span style="font-size:0.78rem; color:var(--muted);">Ballot link: <code>/poll/{{ poll.id }}</code></span>
   </div>
@@ -292,36 +293,48 @@
 
 <!-- Room PIN -->
 <div class="card" id="pin" data-live="pin">
-  <div class="section-label">Room PIN</div>
-  {% if poll.require_pin %}
-    {% if poll.is_open and poll.room_pin %}
-    <div style="display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap; margin-bottom:0.85rem;">
-      <div style="font-size:2.6rem; font-weight:900; letter-spacing:0.12em; color:var(--accent); font-variant-numeric:tabular-nums;">{{ poll.room_pin }}</div>
-      <a href="/admin/polls/{{ poll.id }}/show" target="_blank" class="btn btn-primary btn-sm">Show on projector &#8599;</a>
-      <form method="POST" action="/admin/polls/{{ poll.id }}/pin/new"
-        onsubmit="return confirm('Make a new PIN? Students who have not voted yet will need the new one.')">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-ghost btn-sm">New PIN</button>
-      </form>
-    </div>
-    {% endif %}
-    <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
-      Students type a 4-digit PIN shown on the voting screen{% if poll.require_code %}, on top of their code{% endif %}. It changes every time the poll opens,
-      which makes voting from home{% if poll.require_code %} or with a slip from another day{% endif %} harder. Anyone in the room can still text it to a friend,
-      so press New PIN halfway through a long session.
-      {% if not poll.is_open %}A new PIN is made when you open the poll.{% endif %}
-    </p>
+  <div class="section-label">Room Check</div>
+  {% set room = 'scan' if poll.require_scan else ('pin' if poll.require_pin else 'none') %}
+  <div class="mode-switch three" role="group" aria-label="Room check">
+    {% for value, title, blurb in [
+      ("scan", "Scan the screen", "Students must scan the QR on the voting screen. It changes every 20 seconds, so a shared link or photo stops working."),
+      ("pin", "Room PIN", "Students type a 4-digit PIN from the screen. Easy to text to a friend."),
+      ("none", "None", "Anyone with the link can vote.")] %}
+    {% set on = value == room %}
+    <form method="POST" action="/admin/polls/{{ poll.id }}/room">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="mode" value="{{ value }}">
+      <button class="mode-opt {% if on %}on{% endif %}" {% if on or poll.is_open %}disabled{% endif %} aria-pressed="{{ 'true' if on else 'false' }}">
+        <span class="mode-title">{{ title }}{% if on %} &#10003;{% endif %}</span>
+        <span class="mode-blurb">{{ blurb }}</span>
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  {% if poll.require_pin and poll.is_open and poll.room_pin %}
+  <div style="display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+    <div style="font-size:2.6rem; font-weight:900; letter-spacing:0.12em; color:var(--accent); font-variant-numeric:tabular-nums;">{{ poll.room_pin }}</div>
+    <a href="/admin/polls/{{ poll.id }}/show" target="_blank" class="btn btn-primary btn-sm">Show on projector &#8599;</a>
+    <form method="POST" action="/admin/polls/{{ poll.id }}/pin/new"
+      onsubmit="return confirm('Make a new PIN? Students who have not voted yet will need the new one.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-ghost btn-sm">New PIN</button>
+    </form>
+  </div>
+  {% endif %}
+  <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
+  {% if room == 'scan' %}
+    Put the voting screen on the projector{% if poll.is_open %} (button above){% endif %}. Each scan marks that phone as in the room until the poll is reopened.
+    {% if poll.require_code %}A student who scans their slip is asked to scan the screen next; their code is kept, so they don't type it.{% endif %}
+    It doesn't stop someone in the room voting again from a private window{% if not poll.require_code %}; Guarded mode does{% endif %}.
+  {% elif room == 'pin' %}
+    The PIN changes every time the poll opens, which makes voting from home{% if poll.require_code %} or with a slip from another day{% endif %} harder.
+    Anyone in the room can still text it to a friend, so press New PIN halfway through a long session.
   {% else %}
-    <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
-      Off. Turn it on to make voting from outside the room harder{% if poll.require_code %}, or when the same slips are used on more than one day{% endif %}.
-    </p>
+    Pick a room check to make voting from outside the room harder{% if poll.require_code %}, or when the same slips are used on more than one day{% endif %}.
   {% endif %}
-  {% if not poll.is_open %}
-  <form method="POST" action="/admin/polls/{{ poll.id }}/pin" style="margin-top:0.6rem;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="btn btn-ghost btn-sm">{% if poll.require_pin %}Turn room PIN off{% else %}Require a room PIN{% endif %}</button>
-  </form>
-  {% endif %}
+  {% if poll.is_open %}Close the poll to change the room check.{% endif %}
+  </p>
 </div>
 
 <!-- IRV Results (admin-only, only when closed and has ballots) -->

@@ -42,14 +42,17 @@
       {% endif %}
     </div>
     <div class="poll-name">{{ poll.name }}</div>
+    <div data-live="qr" data-url="{{ poll_url }}" hidden></div>
     <div class="how">
-      {% if poll.require_code %}
+      {% if poll.require_scan %}
+        Point your phone camera at this code to vote.<br>It changes every few seconds, so a photo or a shared link won't work.
+      {% elif poll.require_code %}
         Scan the QR on your ballot slip.<br>Or scan this one and type the code from your slip.
       {% else %}
         Scan with your phone camera to vote.<br>One ballot per phone.
       {% endif %}
     </div>
-    <div class="url">{{ short_url }}</div>
+    {% if not poll.require_scan %}<div class="url">{{ short_url }}</div>{% endif %}
     <div data-live="pin">
       {% if poll.require_pin %}
       <div class="pin-wrap">
@@ -69,9 +72,16 @@
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
-  if (window.QRCode) {
-    new QRCode(document.getElementById('qr'), { text: {{ poll_url | tojson }}, width: 512, height: 512, correctLevel: QRCode.CorrectLevel.M });
+  let shownUrl = null;
+  function drawQr() {
+    const url = document.querySelector('[data-live="qr"]').dataset.url;
+    if (url === shownUrl || !window.QRCode) return;
+    const box = document.getElementById('qr');
+    box.innerHTML = '';
+    new QRCode(box, { text: url, width: 512, height: 512, correctLevel: QRCode.CorrectLevel.M });
+    shownUrl = url;
   }
+  drawQr();
   // Pick up the poll opening or closing, or a new PIN, without redrawing the QR.
   setInterval(async () => {
     try {
@@ -80,8 +90,9 @@
       const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
       document.querySelectorAll('[data-live]').forEach(el => {
         const fresh = doc.querySelector(`[data-live="${el.dataset.live}"]`);
-        if (fresh && fresh.innerHTML !== el.innerHTML) el.replaceWith(fresh);
+        if (fresh && fresh.outerHTML !== el.outerHTML) el.replaceWith(fresh);
       });
+      drawQr();
     } catch (e) {}
   }, 5000);
 </script>

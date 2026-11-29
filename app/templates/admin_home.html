@@ -69,10 +69,14 @@
         {% for b in books %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}
       </select>
     </div>
-    <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
-      <input type="checkbox" name="require_pin" value="1" style="width:auto;">
-      Require a room PIN shown on the voting screen (keeps out people who aren't in the room, and lets the same slips work on more than one day)
-    </label>
+    <div class="form-group" style="margin:0 0 0.75rem; max-width:420px;">
+      <label for="room">Room check</label>
+      <select name="room" id="room" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:0.55rem 0.7rem; font:inherit; font-size:0.88rem;">
+        <option value="scan" selected>Scan the screen: QR changes every 20 s, a shared link won't work</option>
+        <option value="pin">Room PIN: 4 digits on the screen</option>
+        <option value="none">None: anyone with the link</option>
+      </select>
+    </div>
     <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
       <input type="checkbox" name="shuffle" value="1" checked style="width:auto;">
       Show films in a random order on each ballot (so no film wins by being first on the list)

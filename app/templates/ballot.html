@@ -195,6 +195,17 @@
   </div>
 </div>
 
+{% elif need_scan %}
+<div class="card" style="text-align:center; padding:2rem 1.25rem;">
+  <h2 style="margin-bottom:0.5rem;">{% if code %}Now scan the QR on the screen{% else %}Scan the QR on the screen{% endif %}</h2>
+  {% if scan_error %}<div class="flash error" style="margin:0.75rem 0 1rem; text-align:left;">That QR code has expired. It changes every few seconds, so scan the one on the screen now.</div>{% endif %}
+  <p style="color:var(--muted); font-size:0.9rem; line-height:1.6; max-width:340px; margin:0 auto;">
+    Point your phone camera at the QR code on the screen at the front of the room.
+    {% if code %}Your slip's code is saved, so you won't need to type it.{% endif %}
+    A link or photo from someone else won't work.
+  </p>
+</div>
+
 {% elif (poll.require_code and not code) or need_pin %}
 {% set ask_code = poll.require_code and not code %}
 <div class="card">
