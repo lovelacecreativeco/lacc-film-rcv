@@ -4,6 +4,7 @@ import { csrfOk, sessionMiddleware, type Env, type Form } from "./ctx";
 import { voter } from "./routes/voter";
 import { admin, screen } from "./routes/admin";
 import { errorPage } from "./views/layout";
+import { LOGO_KEY, OVERRIDES_KEY, parseOverrides } from "./brand-ui";
 
 const app = new Hono<Env>({ strict: false });
 
@@ -42,7 +43,23 @@ app.use("*", async (c, next) => {
 
 app.route("/", voter);
 // The brand's logo is the tab icon too.
-app.get("/favicon.svg", (c) => c.body(c.get("brand").logo.trim(), 200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" }));
+app.get("/favicon.svg", (c) => {
+  const b = c.get("brand");
+  if (b.logoUrl) return c.redirect(b.logoUrl, 302);
+  return c.body(b.logo.trim(), 200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
+});
+// A logo uploaded on the Branding page. Shown only through <img>, and sandboxed here, so an SVG can't run script.
+app.get("/brand/logo", async (c) => {
+  const row = await c.env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(LOGO_KEY).first<{ value: string }>();
+  const o = parseOverrides((await c.env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(OVERRIDES_KEY).first<{ value: string }>())?.value);
+  if (!row || !o.logo) return c.notFound();
+  const bytes = Uint8Array.from(atob(row.value), (ch) => ch.charCodeAt(0));
+  return c.body(bytes, 200, {
+    "Content-Type": o.logo.type,
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    "Cache-Control": c.req.query("v") === o.logo.v ? "public, max-age=31536000, immutable" : "no-cache",
+  });
+});
 app.get("/favicon.ico", (c) => c.redirect("/favicon.svg", 301));
 app.route("/admin", admin);
 app.route("/", screen);

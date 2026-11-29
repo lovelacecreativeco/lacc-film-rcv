@@ -1,6 +1,10 @@
 # Brands
 
-Each folder here is one look for the whole app. To make your own:
+Each folder here is one look for the whole app.
+
+> Only want to change the name, logo, colors or words? Use **Admin → Branding** on your live site instead. No code, no redeploy. The Branding page lays your changes over the folder set by `BRAND`. This folder is for a look you want kept in git, extra CSS, category colors and CSV sample rows.
+
+To make your own folder:
 
 1. Copy `open/` to a new folder, for example `brands/riverside/` (lower case, digits, `-` or `_`).
 2. Edit `riverside/brand.json` and replace `riverside/logo.svg`.

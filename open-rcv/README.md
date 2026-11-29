@@ -5,9 +5,9 @@ People scan a QR on the projector, rank their top picks on their phone, and you 
 
 It runs on Cloudflare's free plan: one Worker, its static files and one D1 database. Nothing runs when nobody votes, so a tool you use four times a year costs nothing the rest of the year.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/YOUR-ORG/open-rcv)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lovelacecreativeco/open-rcv)
 
-> Publishing this repo yourself? Replace `YOUR-ORG/open-rcv` in the button link above with your public GitHub repo. The button only works for public repos on github.com or gitlab.com.
+> Publishing your own copy for others? Replace `lovelacecreativeco/open-rcv` in the button link above with your public repo. The button only works for public repos on github.com or gitlab.com.
 
 | Default brand, on a phone | Same app, LACC Cinema & Television brand |
 |---|---|
@@ -39,71 +39,109 @@ The projector: the QR voters scan, and the reveal from last place to first.
 - **CSV import and export.** Import entries, export the winners and every ballot.
 - **A grace window.** A guarded voter who had the ballot open when you closed the poll still gets 90 seconds to send it.
 
-## Run it on your computer
+## Set it up
 
-You need Node 20 or newer. You don't need a Cloudflare account to try it.
+You need a free Cloudflare account to put it online. You don't need one to try it on your own computer.
+
+### Try it on your computer first
+
+You need [Node](https://nodejs.org) 20 or newer.
 
 ```bash
+git clone https://github.com/lovelacecreativeco/open-rcv.git
+cd open-rcv
 npm install
-cp .dev.vars.example .dev.vars      # then set ADMIN_PASSWORD in .dev.vars
+cp .dev.vars.example .dev.vars      # then open .dev.vars and set ADMIN_PASSWORD (10+ characters)
 npm run demo                        # optional: one open poll with 8 entries
 npm run dev
 ```
 
-Open http://localhost:8787 to vote and http://localhost:8787/admin to run polls. Add `?brand=lacc` to any page to see the second brand. `npm test` runs the test suite.
+Open http://localhost:8787 to vote and http://localhost:8787/admin to run polls. `npm test` runs the tests.
 
-## Put it online
+### Put it online: the button (no terminal)
 
-**Option 1: the button.** Click **Deploy to Cloudflare** above. Cloudflare then:
+1. Click **Deploy to Cloudflare** at the top of this page and sign in to Cloudflare.
+2. Cloudflare asks where to put your copy of the code. Pick your GitHub account and a name.
+3. It asks for `ADMIN_PASSWORD`. Pick one of 10 characters or more. This is the organizer login.
+4. Click **Deploy**. Cloudflare copies the repo, creates the D1 database, builds and deploys. It takes a minute or two.
+5. Open the address it gives you (`https://open-rcv.<your-account>.workers.dev`), go to `/admin` and log in.
+6. Open **Branding** in admin to add your name, logo and colors (see [Change the look](#change-the-look)).
 
-1. copies the repo into your GitHub account,
-2. creates the D1 database,
-3. asks for `ADMIN_PASSWORD`,
-4. deploys the Worker.
+From then on, every push to your copy deploys again.
 
-After that, every push to your copy deploys again.
-
-**Option 2: the command line.**
+### Put it online: the command line
 
 ```bash
-npx wrangler login
-npx wrangler secret put ADMIN_PASSWORD
+npx wrangler login                     # opens a browser to sign in to Cloudflare
+npx wrangler secret put ADMIN_PASSWORD # type the organizer password
 npm run deploy
 ```
 
-`npm run deploy` brings the database up to date (`migrations/`), then ships the Worker. The first time, it deploys once so Cloudflare creates the database, then migrates.
+`npm run deploy` creates the D1 database the first time, brings it up to date (`migrations/`), then ships the Worker. Run it again after any change.
 
-Three settings matter once it's live:
+### Settings after it's live
 
-- **ADMIN_PASSWORD** (a secret, at least 10 characters). Until it's set, `/admin` shows a page that explains how to set it.
-- **timeZone** in your `brand.json` (for example `Europe/London`). Receipts and admin pages show times in it. (`DISPLAY_TZ` in `wrangler.jsonc` is only a fallback for a brand without one.)
-- **PUBLIC_URL** in `wrangler.jsonc`, for example `https://vote.example.edu`. Slips and the projector QR point here. If you leave it blank, they point to the address you opened admin at.
+| Setting | Where | What it does |
+|---|---|---|
+| `ADMIN_PASSWORD` | secret (dashboard: Worker → **Settings → Variables and Secrets**) | The organizer login. Until it's set, `/admin` explains how to set it. |
+| `PUBLIC_URL` | `wrangler.jsonc` vars | The address slips and the projector QR point to, for example `https://vote.example.edu`. Blank means the address you opened admin at. |
+| Time zone | admin **Branding** page, or `timeZone` in `brand.json` | Times on receipts and admin pages. |
+| `OPEN_NETWORK_LIMIT` | `wrangler.jsonc` vars | Optional cap on ballots per network per minute in Open mode. Off (`"0"`) by default. See [What it can't stop](#what-it-cant-stop). |
+| `SECRET_KEY` | secret, optional | Signs cookies. When it isn't set, the app makes one on first run and keeps it in D1. |
 
-`SECRET_KEY` signs cookies. It's optional: if it isn't set, the app makes one on first run and keeps it in D1.
+Want your own domain? In the Cloudflare dashboard open the Worker, then **Settings → Domains & Routes**, then set `PUBLIC_URL` to match.
 
-Want your own domain? In the Cloudflare dashboard open the Worker, then **Settings → Domains & Routes**.
+## Change the look
 
-## Make it yours in 5 minutes
+There are two ways. Most people only need the first.
 
-Everything that makes a deployment look like yours lives in one folder under `brands/`. You don't need to edit any code.
+### From admin, no code
+
+Log in and open **Admin → Branding**. You can change:
+
+- **Logo:** upload an SVG, PNG, JPG or WebP (up to 256 KB). It shows in the header, on the projector, on printed slips and as the tab icon.
+- **Names and links:** the name in the header, the line under it, a tagline, the footer link, the time zone.
+- **Colors:** dark or light background, card and button corners, and all 15 colors, with a live preview as you pick. The page warns when a text color is hard to read on its background.
+- **Type:** headline and body fonts, a Google Fonts stylesheet link, all-caps headlines, film grain.
+- **Words:** what you call things ("film" or "song", "student" or "guest") and the labels of the five optional fields. The CSV template follows them.
+- **Copy:** the line above the poll title, the thank-you headline and the footer text.
+
+Changes show for everyone as soon as you save. There's nothing to redeploy. They are stored in your D1 database, so they survive updates and redeploys. **Reset to the folder brand** at the bottom of the page undoes all of them.
+
+Under the hood, the Branding page only stores what you changed. Everything else comes from the brand folder below.
+
+### From a brand folder, in code
+
+Use a brand folder when you want your look kept in git, want CSS the Branding page doesn't offer, or run several deployments with different looks.
 
 1. Copy `brands/open` to `brands/yourname`.
-2. Edit `brands/yourname/brand.json`:
-   - your name, organization and footer link,
-   - the colors (one main `accent`) and the fonts,
-   - the time zone,
-   - the words you use ("film" or "song", "student" or "guest") and labels for the five optional fields.
+2. Edit `brands/yourname/brand.json`. **[brands/README.md](brands/README.md) explains every key and exactly what each color paints.**
+3. Replace `brands/yourname/logo.svg` with your mark.
+4. Optional: add CSS to `brands/yourname/theme.css`. It loads after the shared styles.
+5. Set `"BRAND": "yourname"` in `wrangler.jsonc`, check it with `npm run dev`, then push or run `npm run deploy`.
 
-   **[brands/README.md](brands/README.md) explains every key and exactly what each color paints.**
-3. Replace `brands/yourname/logo.svg` with your mark. It's also the browser tab icon.
-4. Set `"BRAND": "yourname"` in `wrangler.jsonc`. Run `npm run dev` to check it, then push or run `npm run deploy`.
+New folders are picked up on their own. On your own computer, add `?brand=yourname` to any page to compare brands without changing anything.
 
-New brand folders are picked up on their own. To try a brand without changing anything, open any page on your own computer with `?brand=yourname`.
+A brand folder can also do a few things the Branding page can't: fixed colors per category, sample rows for the CSV template, the mono font, and headline weight and letter spacing.
 
-Two brands ship with the app:
+If you use both, the Branding page wins for any setting you changed there.
+
+### Brands that ship
 
 - **`open`:** the neutral default. Ballot-paper colors and system fonts, with nothing to load.
-- **`lacc`:** LACC Cinema & Television in the lacccinematv.com look. It doubles as an example of a dark, condensed, uppercase brand with category colors.
+- **`lacc`:** LACC Cinema & Television in the lacccinematv.com look. Set `"BRAND": "lacc"` to use it. It doubles as an example of a dark, condensed, uppercase brand with category colors.
+
+## Keep your copy up to date
+
+The Deploy button makes a copy of this repo, not a fork. To pull in later fixes:
+
+```bash
+git remote add upstream https://github.com/lovelacecreativeco/open-rcv.git   # once
+git pull upstream main
+git push                                                                     # deploys
+```
+
+Branding done on the admin page lives in your database, not in the code, so it never conflicts with an update. A brand folder of your own is a new folder, so it doesn't conflict either.
 
 ## Free plan limits, and what that means
 
@@ -135,17 +173,7 @@ Cloudflare's free plan allows 100,000 Worker requests a day and 10 ms of CPU tim
 | QR codes | `public/vendor/qrcode.js` (qrcode-generator, MIT), bundled with the app, so no CDN calls |
 | Tests | vitest with the Workers runtime and a local D1 |
 
-Where things are: `src/routes/voter.tsx` (voting), `src/routes/admin.tsx` (organizer), `src/guards.ts` (codes, PIN, scan, rate limits), `src/views/` (pages), `public/` (CSS and browser scripts).
-
-## Splitting this into its own repo
-
-This folder is self-contained. From the repository that holds it:
-
-```bash
-git subtree split --prefix open-rcv -b open-rcv-only
-```
-
-Push that branch to a new public repo, then update the Deploy button link above.
+Where things are: `src/routes/voter.tsx` (voting), `src/routes/admin.tsx` (organizer), `src/brand.ts` and `src/brand-ui.ts` (brand folders and the Branding page), `src/guards.ts` (codes, PIN, scan, rate limits), `src/views/` (pages), `public/` (CSS and browser scripts).
 
 ## License
 

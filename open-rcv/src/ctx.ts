@@ -3,6 +3,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { getBrand, type Brand } from "./brand";
+import { applyOverrides, OVERRIDES_KEY, parseOverrides } from "./brand-ui";
 import { randomHex, randomToken, safeEqual, sign, unsign, UUID_RE, uuid } from "./crypto";
 
 export interface Bindings {
@@ -37,7 +38,7 @@ export interface Session {
 
 export type Env = {
   Bindings: Bindings;
-  Variables: { s: Session; dirty: boolean; secret: string; brand: Brand; now: number; form: Form };
+  Variables: { s: Session; dirty: boolean; secret: string; brand: Brand; folderBrand: Brand; now: number; form: Form };
 };
 export type Form = Record<string, string> & { _files?: Record<string, File>; _all?: Record<string, string[]> };
 export type C = Context<Env>;
@@ -94,7 +95,13 @@ function previewBrand(c: C): string | null {
 
 export const sessionMiddleware: MiddlewareHandler<Env> = async (c, next) => {
   c.set("now", Date.now());
-  c.set("brand", getBrand(previewBrand(c) ?? c.env.BRAND));
+  // The folder brand, then the Branding page's changes on top (skipped while previewing another folder).
+  const preview = previewBrand(c);
+  const folder = getBrand(preview ?? c.env.BRAND);
+  const sameBrand = !preview || preview === (c.env.BRAND || "open");
+  const row = sameBrand ? await c.env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(OVERRIDES_KEY).first<{ value: string }>() : null;
+  c.set("folderBrand", folder);
+  c.set("brand", applyOverrides(folder, parseOverrides(row?.value)));
   const secret = await sessionSecret(c.env);
   c.set("secret", secret);
   const raw = getCookie(c, SESSION_COOKIE);

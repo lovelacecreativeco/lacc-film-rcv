@@ -31,6 +31,10 @@ export interface Brand {
   config: BrandConfig;
   logo: string;
   css: string;
+  /** Set when the organizer uploaded a logo on the Branding page. */
+  logoUrl?: string;
+  /** True when Branding-page changes are laid over the folder. */
+  custom?: boolean;
 }
 
 /** Fill anything a brand leaves out from the default brand, one level deep (colors, fonts,

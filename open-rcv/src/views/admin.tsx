@@ -6,6 +6,7 @@ import type { BallotRow, BookSummary, ImportSource, PollSummary } from "../route
 import { page } from "./layout";
 import { RoundsBreakdown } from "./results";
 import { article } from "../brand";
+import { BUTTON_RADII, COLOR_FIELDS, COPY_FIELDS, contrastWarnings, LOGO_MAX_BYTES, RADII, TEXT_FIELDS, WORD_FIELDS, type BrandOverrides } from "../brand-ui";
 
 const Csrf = ({ c }: { c: C }) => <input type="hidden" name="csrf_token" value={csrfToken(c)} />;
 const s = (n: number, word: string, plural = word + "s") => `${n} ${n === 1 ? word : plural}`;
@@ -81,7 +82,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
   const W = c.get("brand").config.words;
   return adminPage(c, "Polls", (
     <>
-      <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a></Nav>
+      <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a><a href="/admin/brand" class="btn btn-ghost btn-sm">Branding</a></Nav>
       {c.get("brand").missing && c.get("brand").missing === c.env.BRAND ? (
         <div class="warn-box">BRAND is set to "{c.get("brand").missing}" in wrangler.jsonc, but there is no folder brands/{c.get("brand").missing}/ with a brand.json, so the default look is showing. Check that the spelling matches the folder name exactly (lower case), then deploy again.</div>
       ) : null}
@@ -725,6 +726,7 @@ export function PrintSlips(c: C, book: Book, codes: Code[], d: { reprint: boolea
   .qr svg { width: 84px; height: 84px; display: block; }
   .org { display: flex; align-items: center; gap: 5px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #555; margin-bottom: 3px; }
   .org svg { width: 14px; height: 14px; }
+  .org img { height: 14px; width: auto; max-width: 60px; }
   .poll { font-size: 11px; font-weight: 700; line-height: 1.25; margin-bottom: 4px; }
   .code { font-family: ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 800; letter-spacing: 0.12em; }
   .how { font-size: 10px; color: #444; line-height: 1.35; margin-top: 4px; }
@@ -785,6 +787,7 @@ const SCREEN_CSS = `
   .screen { display: grid; grid-template-columns: auto 1fr; gap: 5vw; align-items: center; max-width: 1600px; width: 100%; margin: 0 auto; }
   .screen-brand { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 2vh; font-family: var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-size: clamp(.8rem, 1.2vw, 1.2rem); }
   .screen-brand svg { width: clamp(28px, 3vw, 48px); height: clamp(28px, 3vw, 48px); }
+  .screen-brand img { height: clamp(28px, 3vw, 48px); width: auto; max-width: 30vw; }
   .qr-frame { position: relative; }
   .qr-frame::before, .qr-frame::after { content: ""; position: absolute; width: clamp(18px, 2vw, 34px); height: clamp(18px, 2vw, 34px); border: 3px solid var(--control); pointer-events: none; }
   .qr-frame::before { top: -14px; left: -14px; border-right: 0; border-bottom: 0; }
@@ -899,6 +902,124 @@ export function VotingScreen(c: C, poll: Poll, d: { pollUrl: string; shortUrl: s
           <div class="stale-msg" role="alert">This screen lost its connection. Reload the page (press F5).</div>
         </div>
       </div>
+    </>
+  ));
+}
+
+// ── Branding ─────────────────────────────────────────────────────────────────
+export function AdminBrand(c: C, o: BrandOverrides) {
+  const brand = c.get("brand"), folder = c.get("folderBrand");
+  const b = brand.config, f = folder.config;
+  const changed = Object.keys(o).length > 0;
+  const previewing = folder.key !== (c.env.BRAND || "open");
+  const warnings = contrastWarnings(b.colors);
+  const cssVars = Object.fromEntries(COLOR_FIELDS.map(([k, , v]) => [`c_${k}`, v]));
+  const Sel = ({ name, value, opts }: { name: string; value: string; opts: [string, string][] }) => (
+    <select name={name} id={name}>{opts.map(([v, l]) => <option value={v} selected={v === value}>{l}</option>)}</select>
+  );
+  const radiusName: Record<string, string> = { "0px": "Square", "4px": "Slight", "8px": "Soft", "12px": "Rounded", "16px": "Very round", "999px": "Pill" };
+  return adminPage(c, "Branding", (
+    <>
+      <Nav c={c} crumbs={[["/admin", "Admin"], ["", "Branding"]]} />
+      {previewing ? <div class="warn-box">You are previewing the "{folder.key}" folder with ?brand=. Changes here apply to the live brand ("{c.env.BRAND || "open"}"), not this preview. Open <a href={`?brand=${c.env.BRAND || "open"}`}>the live brand</a> to edit.</div> : null}
+      <div class="card">
+        <p class="lead" style="margin-top:0;">Change the name, colors, logo and words here. It takes effect for everyone as soon as you save. No code, no redeploy.</p>
+        <p class="muted small" style="margin-bottom:0;">These settings sit on top of the <code>{folder.key}</code> brand folder. A blank field or an unchanged value uses the folder's. {changed ? "Reset brings the folder's look back." : "Nothing is changed yet."}</p>
+      </div>
+      {warnings.length ? <div class="warn-box"><strong>Hard to read:</strong> {warnings.join(" ")}</div> : null}
+      <form method="post" action="/admin/brand" enctype="multipart/form-data" id="brand-form">
+        <Csrf c={c} />
+        <div class="card">
+          <div class="section-label">Logo</div>
+          <div class="form-row" style="align-items:center;">
+            <div class="brand-logo-now" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:12px;line-height:0;">
+              <div class="header-logo-svg">{raw(brand.logo)}</div>
+            </div>
+            <div class="form-group" style="flex:2;">
+              <label for="logo_file">Upload a new logo (SVG, PNG, JPG or WebP, up to {LOGO_MAX_BYTES / 1024} KB)</label>
+              <input type="file" name="logo_file" id="logo_file" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" />
+              <p class="muted small">Shown 38 px tall in the header, on the projector, on printed slips and as the tab icon. A square mark reads best small. A transparent background works on any color.</p>
+              {brand.logoUrl ? <label class="check"><input type="checkbox" name="logo_remove" value="1" />Remove the uploaded logo and use the folder's</label> : null}
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="section-label">Names and links</div>
+          <div class="brand-grid">
+            {TEXT_FIELDS.map(([k, label, max]) => (
+              <div class="form-group">
+                <label for={k}>{label}</label>
+                <input type={k === "orgUrl" ? "url" : "text"} name={k} id={k} maxlength={max} value={String((b as unknown as Record<string, unknown>)[k] ?? "")}
+                  placeholder={String((f as unknown as Record<string, unknown>)[k] ?? "") || "(none)"} required={k === "name"} />
+              </div>
+            ))}
+          </div>
+          <p class="muted small">Time zone is a name like America/New_York or Europe/London. An empty tagline or link hides it.</p>
+        </div>
+        <div class="card">
+          <div class="section-label">Colors</div>
+          <div class="form-row">
+            <div class="form-group"><label for="scheme">Background</label><Sel name="scheme" value={b.scheme} opts={[["dark", "Dark"], ["light", "Light"]]} /></div>
+            <div class="form-group"><label for="radius">Card corners</label><Sel name="radius" value={b.radius} opts={[...RADII.map((r): [string, string] => [r, radiusName[r]]), ...(RADII as readonly string[]).includes(b.radius) ? [] : [[b.radius, b.radius] as [string, string]]]} /></div>
+            <div class="form-group"><label for="buttonRadius">Button corners</label><Sel name="buttonRadius" value={b.buttonRadius ?? "999px"} opts={[...BUTTON_RADII.map((r): [string, string] => [r, radiusName[r]]), ...(BUTTON_RADII as readonly string[]).includes(b.buttonRadius ?? "999px") ? [] : [[b.buttonRadius!, b.buttonRadius!] as [string, string]]]} /></div>
+          </div>
+          <div class="brand-colors">
+            {COLOR_FIELDS.map(([k, label]) => (
+              <label class="brand-color" for={`c_${k}`}>
+                <input type="color" name={`c_${k}`} id={`c_${k}`} value={b.colors[k].toLowerCase()} data-var={cssVars[`c_${k}`]} />
+                <span>{label}{b.colors[k].toLowerCase() !== f.colors[k].toLowerCase() ? <em class="muted"> · changed</em> : null}</span>
+              </label>
+            ))}
+          </div>
+          <p class="muted small">Colors preview on this page as you pick them. Save to apply them everywhere. Keep text readable: the page warns when a pair is under 4.5:1.</p>
+        </div>
+        <div class="card">
+          <div class="section-label">Type</div>
+          <div class="brand-grid">
+            <div class="form-group"><label for="f_display">Headline font</label><input type="text" name="f_display" id="f_display" value={b.fonts.display} placeholder={f.fonts.display} maxlength={200} /></div>
+            <div class="form-group"><label for="f_body">Body font</label><input type="text" name="f_body" id="f_body" value={b.fonts.body} placeholder={f.fonts.body} maxlength={200} /></div>
+            <div class="form-group" style="grid-column:1/-1;"><label for="f_css">Web font stylesheet (optional)</label><input type="url" name="f_css" id="f_css" value={b.fonts.css} placeholder="https://fonts.googleapis.com/css2?family=Oswald:wght@700&display=swap" maxlength={500} /></div>
+            <div class="form-group"><label for="uppercase">Headlines</label><Sel name="uppercase" value={b.display.uppercase ? "1" : "0"} opts={[["0", "As written"], ["1", "ALL CAPS"]]} /></div>
+            <div class="form-group"><label for="grain">Film grain on the background</label><Sel name="grain" value={b.grain ? "1" : "0"} opts={[["0", "Off"], ["1", "On"]]} /></div>
+          </div>
+          <p class="muted small">Fonts are CSS font lists, like <code>"Oswald", sans-serif</code>. To use a Google font, paste its stylesheet link from fonts.google.com and name the font here.</p>
+        </div>
+        <div class="card">
+          <div class="section-label">Words</div>
+          <p class="muted small">What you call things. Every page, the CSV template and its columns use these.</p>
+          <div class="brand-grid brand-grid-4">
+            {WORD_FIELDS.map((k) => (
+              <div class="form-group"><label for={`w_${k}`}>{k}</label><input type="text" name={`w_${k}`} id={`w_${k}`} value={b.words[k]} placeholder={f.words[k]} maxlength={40} /></div>
+            ))}
+          </div>
+        </div>
+        <div class="card">
+          <div class="section-label">Copy</div>
+          <div class="brand-grid">
+            {COPY_FIELDS.map(([k, label]) => (
+              <div class="form-group"><label for={`k_${k}`}>{label}</label><input type="text" name={`k_${k}`} id={`k_${k}`} value={b.copy[k]} placeholder={f.copy[k] || "(none)"} maxlength={200} /></div>
+            ))}
+          </div>
+        </div>
+        <div class="card brand-save">
+          <button type="submit" class="btn btn-primary">Save branding</button>
+          <a href="/" class="btn btn-ghost" target="_blank" rel="noopener">See the voter page</a>
+        </div>
+      </form>
+      {changed ? (
+        <form method="post" action="/admin/brand/reset" class="card danger-zone" onsubmit="return confirm('Undo every change on this page and go back to the folder brand?')">
+          <Csrf c={c} />
+          <div class="section-label">Start over</div>
+          <p class="muted small">Removes every change made here, including an uploaded logo, and goes back to the <code>{folder.key}</code> folder.</p>
+          <button class="btn btn-danger-quiet btn-sm">Reset to the folder brand</button>
+        </form>
+      ) : null}
+      <style>{raw(`.brand-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.75rem 1rem}.brand-grid-4{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.brand-colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.5rem 1rem;margin:.75rem 0}
+.brand-color{display:flex;align-items:center;gap:.6rem;font-size:.9rem;cursor:pointer}
+.brand-color input{width:44px;height:44px;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);flex-shrink:0;cursor:pointer}
+.brand-save{display:flex;gap:.75rem;flex-wrap:wrap;position:sticky;bottom:0;z-index:2}`)}</style>
+      {raw(`<script>document.querySelectorAll('#brand-form input[type=color]').forEach(function(i){i.addEventListener('input',function(){document.documentElement.style.setProperty(i.dataset.var,i.value)})})</script>`)}
     </>
   ));
 }

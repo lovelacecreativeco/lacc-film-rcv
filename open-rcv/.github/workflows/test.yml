@@ -1,5 +1,4 @@
-# Runs the tests on every push and pull request. Works once this folder is its own repo
-# (see README: Splitting this into its own repo). Delete this file to turn it off.
+# Runs the tests on every push and pull request. Delete this file to turn it off.
 name: test
 on: [push, pull_request]
 jobs:

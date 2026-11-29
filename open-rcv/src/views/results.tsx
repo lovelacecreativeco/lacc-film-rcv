@@ -115,6 +115,7 @@ const SHOW_CSS = `
   .show-head { text-align: center; margin-bottom: 2.5vh; }
   .show-brand { display: inline-flex; align-items: center; gap: 0.7em; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); font-size: clamp(0.85rem, min(1.3vw, 2vh), 1.4rem); font-weight: 700; }
   .show-brand svg { width: 2.2em; height: 2.2em; }
+  .show-brand img { height: 2.2em; width: auto; max-width: 8em; }
   .show-head h1 { font-size: clamp(2.2rem, min(5vw, 7.5vh), 6.5rem); margin-top: 1vh; overflow-wrap: anywhere; }
   .show-head .count { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-size: clamp(0.8rem, min(1.1vw, 1.8vh), 1.2rem); margin-top: 1.2vh; }
   .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: center; gap: 0.8vh; max-width: min(980px, 92vw); width: 100%; margin: 0 auto; }

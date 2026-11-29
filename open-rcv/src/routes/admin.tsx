@@ -14,9 +14,10 @@ import {
   type Ballot, type Book, type Code, type Entry, type Poll,
 } from "../db";
 import { clearLockouts, doorCodeLive, loginBlocked, newPin, noteWrongLogin, scanToken, SCAN_STEP } from "../guards";
-import { AdminBook, AdminBooks, AdminHome, AdminLogin, AdminPoll, AdminSetup, PrintSlips, VotingScreen } from "../views/admin";
+import { AdminBook, AdminBooks, AdminBrand, AdminHome, AdminLogin, AdminPoll, AdminSetup, PrintSlips, VotingScreen } from "../views/admin";
 import { errorPage } from "../views/layout";
 import { article } from "../brand";
+import { contrastWarnings, LOGO_KEY, LOGO_MAX_BYTES, OVERRIDES_KEY, parseOverrides, readBrandForm, sniffImage, type BrandOverrides } from "../brand-ui";
 
 export const admin = new Hono<Env>();
 export const screen = new Hono<Env>();
@@ -785,3 +786,51 @@ admin.post("/polls/:id/entries/clear", async (c) => {
 // Keep the old Flask paths working for anyone with a bookmark.
 admin.get("/films/template", (c) => c.redirect("/admin/entries/template"));
 admin.get("/polls/:id/pin/show", (c) => c.redirect(`/admin/polls/${c.req.param("id")}/show`));
+
+// ── Branding ─────────────────────────────────────────────────────────────────
+const putSetting = (c: C, key: string, value: string) =>
+  db(c).prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, value);
+const readOverrides = async (c: C) => parseOverrides((await first<{ value: string }>(c, "SELECT value FROM settings WHERE key = ?", OVERRIDES_KEY))?.value);
+
+admin.get("/brand", async (c) => AdminBrand(c, await readOverrides(c)));
+
+admin.post("/brand", async (c) => {
+  const form = c.get("form");
+  const base = c.get("folderBrand").config;
+  const old = await readOverrides(c);
+  const { o, problems } = readBrandForm(form as unknown as Record<string, string>, base);
+  const next: BrandOverrides = o;
+  const stmts: D1PreparedStatement[] = [];
+  const file = form._files?.logo_file;
+  if (file && file.size > 0) {
+    if (file.size > LOGO_MAX_BYTES) problems.push(`That logo is ${Math.ceil(file.size / 1024)} KB. The limit is ${LOGO_MAX_BYTES / 1024} KB.`);
+    else {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const type = sniffImage(bytes);
+      if (!type) problems.push("That file isn't an SVG, PNG, JPG or WebP image.");
+      else {
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        stmts.push(putSetting(c, LOGO_KEY, btoa(bin)));
+        next.logo = { v: randomHex(6), type };
+      }
+    }
+  } else if (old.logo && form.logo_remove !== "1") next.logo = old.logo;
+  if (!next.logo) stmts.push(db(c).prepare("DELETE FROM settings WHERE key = ?").bind(LOGO_KEY));
+  stmts.push(Object.keys(next).length ? putSetting(c, OVERRIDES_KEY, JSON.stringify(next)) : db(c).prepare("DELETE FROM settings WHERE key = ?").bind(OVERRIDES_KEY));
+  await db(c).batch(stmts);
+  for (const p of problems) flash(c, `Not saved: ${p}`, "error");
+  const colors = { ...base.colors, ...next.colors };
+  const hard = contrastWarnings(colors);
+  flash(c, problems.length ? "The rest of the branding is saved." : `Branding saved.${hard.length ? ` ${hard.length} color pair${hard.length === 1 ? " is" : "s are"} hard to read, see the note at the top.` : ""}`);
+  return c.redirect("/admin/brand");
+});
+
+admin.post("/brand/reset", async (c) => {
+  await db(c).batch([
+    db(c).prepare("DELETE FROM settings WHERE key = ?").bind(OVERRIDES_KEY),
+    db(c).prepare("DELETE FROM settings WHERE key = ?").bind(LOGO_KEY),
+  ]);
+  flash(c, "Branding reset to the folder brand.");
+  return c.redirect("/admin/brand");
+});

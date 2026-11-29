@@ -40,7 +40,7 @@ export function Layout(c: C, opts: LayoutOpts, children: Child) {
           </>
         ) : null}
         <meta name="theme-color" content={b.colors.bg} />
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        {brand.logoUrl ? <link rel="icon" href={brand.logoUrl} /> : <link rel="icon" href="/favicon.svg" type="image/svg+xml" />}
         <link rel="stylesheet" href="/app.css" />
         <style>{raw(brandTokens(b))}</style>
         {brand.css ? <style>{raw(brand.css)}</style> : null}

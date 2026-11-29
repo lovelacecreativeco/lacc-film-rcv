@@ -26,8 +26,8 @@ header.site {
 }
 header.site a.home { display: flex; align-items: center; gap: 0.7rem; min-width: 0; color: inherit; text-decoration: none; }
 .header-logo-svg { flex-shrink: 0; display: block; line-height: 0; }
-.header-logo-svg svg { height: 38px; width: auto; max-width: 160px; display: block; }
-@media (max-width: 420px) { .header-logo-svg svg { max-width: 96px; } .header-title { font-size: 1.1rem; } header.site { padding: 0.7rem 1rem; } }
+.header-logo-svg svg, .header-logo-svg img { height: 38px; width: auto; max-width: 160px; display: block; object-fit: contain; }
+@media (max-width: 420px) { .header-logo-svg svg, .header-logo-svg img { max-width: 96px; } .header-title { font-size: 1.1rem; } header.site { padding: 0.7rem 1rem; } }
 .header-text { overflow: hidden; }
 .header-title { overflow-wrap: anywhere; }
 .header-text { text-align: left; min-width: 0; }
