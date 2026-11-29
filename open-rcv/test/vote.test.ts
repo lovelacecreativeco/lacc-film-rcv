@@ -249,7 +249,7 @@ describe("round 3 review fixes", () => {
     }
     expect((await ballots(pid)).length).toBe(120);
     const r = await new Browser("10.6.0.1").post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`);
-    expect(r.location).not.toBe(`/poll/${pid}/thanks`);
+    expect(r.location).toBe(`/poll/${pid}?retry=1`);   // sent back with the picks kept
     expect((await ballots(pid)).length).toBe(120);
     // another network is not affected
     const other = await new Browser("10.6.0.2").post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`);

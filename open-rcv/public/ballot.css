@@ -79,7 +79,7 @@
 @media (max-width: 480px) {
   .step-actions { position: sticky; bottom: 0; z-index: 2; background: var(--surface); margin: 0.75rem -0.85rem -1rem; padding: 0.6rem 0.85rem; border-top: 1px solid var(--border); flex-wrap: nowrap; gap: 0.5rem; }
   .step-actions .btn-step { padding: 0 0.85rem; font-size: 0.84rem; flex-shrink: 0; }
-  .step-actions #done-btn { flex: 1 1 auto; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step-actions #done-btn { flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 1.2; padding-top: 0.45rem; padding-bottom: 0.45rem; }
   .step-actions:has(#back-btn[style*="none"]):has(#done-btn[style*="none"]) { display: none; }
 }
 @media (max-width: 480px) {

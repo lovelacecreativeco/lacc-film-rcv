@@ -83,7 +83,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
     <>
       <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a></Nav>
       {c.get("brand").missing && c.get("brand").missing === c.env.BRAND ? (
-        <div class="warn-box">BRAND is set to "{c.get("brand").missing}" in wrangler.jsonc, but there is no brand by that name in brands/index.ts, so the default look is showing. Check the spelling, or add the brand's line to brands/index.ts.</div>
+        <div class="warn-box">BRAND is set to "{c.get("brand").missing}" in wrangler.jsonc, but there is no folder brands/{c.get("brand").missing}/ with a brand.json, so the default look is showing. Check that the spelling matches the folder name exactly (lower case), then deploy again.</div>
       ) : null}
       <div class="card">
         <div class="section-label">Create a poll</div>
@@ -156,7 +156,7 @@ export interface AdminPollData {
   stats: { total: number; used: number; printed: number; unprinted: number; onBallot: number };
   everOpened: boolean; placements: ShownPlacement[]; tiePlaces: number[]; book: Book | null; bookPolls: number;
   books: Book[]; sources: ImportSource[]; sharedPhones: number; codeless: number; qrGroups: { via: string; count: number }[];
-  graceLeft: number; door: string; doorLeft: number; urlWarning: string | null; place: number; allBallots: boolean;
+  graceLeft: number; door: string; doorLeft: number; urlWarning: string | null; place: number; allBallots: boolean; netcapRefused: number;
 }
 
 export function AdminPoll(c: C, d: AdminPollData) {
@@ -185,6 +185,9 @@ export function AdminPoll(c: C, d: AdminPollData) {
           <span class="badge badge-neutral">{s(d.entries.length, W.entry, W.entries)}</span>
           <span class="muted" style="font-size:0.8rem;">Ballot link: <code>/poll/{poll.id}</code></span>
         </div>
+        {d.netcapRefused ? (
+          <div class="warn-box" style="margin:-0.5rem 0 1rem;">{d.netcapRefused} ballot(s) were turned away by the per-network cap (OPEN_NETWORK_LIMIT) and asked to send again. If that was a full room on one WiFi, raise or remove the cap.</div>
+        ) : null}
         {poll.wrong_codes ? (
           <form method="post" action={`/admin/polls/${poll.id}/lockouts/clear`} class="inline-form muted" style="margin:-0.5rem 0 1rem; font-size:0.82rem;">
             <Csrf c={c} />
@@ -462,6 +465,8 @@ export function AdminPoll(c: C, d: AdminPollData) {
                   );
                 })}
               </div>
+              <details class="ballot-list" open={!!poll.is_open || !!poll.results_visible || d.allBallots}>
+              <summary class="muted small">{poll.is_open || poll.results_visible ? "Ballot list" : "Show the ballot list (it shows everyone's picks, so not on a projector)"}</summary>
               <div class="table-wrap">
                 <table class="ballot-table">
                   <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Phone</th><th>Picks</th><th></th></tr></thead>
@@ -485,6 +490,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
                   </tbody>
                 </table>
               </div>
+              </details>
               {!d.allBallots && d.ballotRows.length > 25 ? (
                 <p class="muted small" style="margin-top:0.6rem;">Showing the newest 25 of {d.ballotRows.length}. <a href={`/admin/polls/${poll.id}?all=1#ballots`}>Show all</a></p>
               ) : null}
@@ -828,8 +834,13 @@ const SCREEN_JS = `
   // Pick up the poll opening or closing, a new PIN or a new QR. If updates stop
   // (network down, link expired) while voting is open, say so instead of leaving
   // a QR up that stops working after a minute.
-  let lastGood = Date.now();
-  setInterval(async () => {
+  // Every 5 s while voting is open, every 20 s otherwise, and it stops once results are published.
+  let lastGood = Date.now(), lastTick = 0;
+  const tick = setInterval(async () => {
+    const st = document.querySelector('[data-live="state"]');
+    if (st.dataset.published === '1') { clearInterval(tick); return; }
+    if (st.dataset.open !== '1' && Date.now() - lastTick < 20000) return;
+    lastTick = Date.now();
     try {
       const r = await fetch(location.pathname, { cache: 'no-store' });
       if (r.ok && !r.redirected) {
@@ -862,7 +873,7 @@ export function VotingScreen(c: C, poll: Poll, d: { pollUrl: string; shortUrl: s
         <div class="qr-frame"><div class="qr-box"><div id="qr" aria-label={`QR code for ${d.shortUrl}`}></div></div></div>
         <div>
           <div class="screen-brand">{raw(brand.logo)}<span>{b.name}</span></div>
-          <div data-live="state" data-open={poll.is_open ? "1" : "0"} data-closed={!poll.is_open && poll.closed_at ? "1" : "0"}>
+          <div data-live="state" data-open={poll.is_open ? "1" : "0"} data-closed={!poll.is_open && poll.closed_at ? "1" : "0"} data-published={!poll.is_open && poll.results_visible ? "1" : "0"}>
             {poll.is_open ? <div class="live-eyebrow open"><span class="rec-dot" aria-hidden="true"></span>{b.copy.openKicker}</div>
               : poll.closed_at ? <><div class="live-eyebrow closed">Voting is closed</div><div class="closed-msg">{poll.results_visible ? "The results are in." : "Results in a moment."}</div></>
               : <div class="live-eyebrow wait">Voting opens soon</div>}

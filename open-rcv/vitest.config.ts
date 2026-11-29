@@ -12,6 +12,8 @@ export default defineConfig({
           bindings: {
             // The tests describe the default brand, so a fork that switches BRAND keeps them green.
             BRAND: "open",
+            // The cap is off by default (wrangler.jsonc); tests switch it on to check it works.
+            OPEN_NETWORK_LIMIT: "120",
             ADMIN_PASSWORD: "correct-horse-battery",
             SECRET_KEY: "test-secret-key-0123456789abcdef",
             TEST_MIGRATIONS: migrations,

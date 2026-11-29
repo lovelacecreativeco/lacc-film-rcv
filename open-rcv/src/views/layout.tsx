@@ -30,8 +30,12 @@ export function Layout(c: C, opts: LayoutOpts, children: Child) {
         <title>{opts.title}</title>
         {b.fonts.css ? (
           <>
-            <link rel="preconnect" href="https://fonts.googleapis.com" />
-            <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+            {b.fonts.css.startsWith("https://fonts.googleapis.com/") ? (
+              <>
+                <link rel="preconnect" href="https://fonts.googleapis.com" />
+                <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+              </>
+            ) : null}
             <link href={b.fonts.css} rel="stylesheet" />
           </>
         ) : null}

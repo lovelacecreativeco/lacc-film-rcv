@@ -109,16 +109,16 @@ Two brands ship with the app:
 
 Cloudflare's free plan allows 100,000 Worker requests a day and 10 ms of CPU time per request. D1 allows 5 million rows read and 100,000 rows written a day.
 
-- A voter uses about 5 to 10 requests. A 300-person showcase uses a few thousand.
+- A voter uses about 5 Worker requests to vote (static files like CSS and the ballot script are free and don't count). The thank-you page then checks for results every 45 seconds, for up to 20 minutes: about 25 more. A 300-person showcase uses around 10,000 requests in all.
 - Counting 300 ballots across 40 entries, all five places, takes about 1.5 ms (`npm run bench`).
-- The voting screen checks for updates every 5 seconds: about 720 requests an hour per projector.
+- The voting screen checks for updates every 5 seconds while voting is open (about 720 requests an hour), every 20 seconds otherwise, and stops once results are published.
 - An admin page left open on a running poll refreshes every 8 seconds. It pauses while the tab is hidden and stops after 30 minutes without activity, so a forgotten tab can't use up the day's database reads.
 - At 300 ballots and 40 entries, the public results page is about 12 KB. Each place's round-by-round count loads on its own, and long counts fold their early rounds into one line each.
 - Limits reset at midnight UTC. Past a limit, requests fail until the reset.
 
 ## What it can't stop
 
-- In **Open** mode, one person can vote again from a private window or a second phone, and a script can send many ballots. That isn't flagged, though bursts show in the per-minute strip. A cap of 120 ballots a minute from one network per poll (`OPEN_NETWORK_LIMIT` in `wrangler.jsonc`) slows a script down, but it doesn't stop one that switches networks. Use **Guarded** mode when the result matters.
+- In **Open** mode, one person can vote again from a private window or a second phone, and a script can send many ballots. That isn't flagged, though bursts show in the per-minute strip. For a poll on the open internet you can cap ballots per network per minute with `OPEN_NETWORK_LIMIT` in `wrangler.jsonc` (for example `"120"`). It's off by default, because a whole room on one WiFi counts as one network. A refused voter keeps their picks and is asked to send again, and admin shows how many were turned away. A script that switches networks gets past it. Use **Guarded** mode when the result matters.
 - **Room PIN** can be texted to a friend, and it only slows down remote guessing (a phone is locked out after 10 wrong tries, but a script can use fresh browsers).
 - **Scan the screen:** one scanned link works for about a minute after it leaves the screen, and in that minute it can be reused from private windows. The Ballots list counts ballots per QR, and **Void these** removes a batch from one QR.
 - One deployment has one organizer password. There are no user accounts.

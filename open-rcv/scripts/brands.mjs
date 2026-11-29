@@ -8,6 +8,10 @@ const names = readdirSync(dir, { withFileTypes: true })
   .filter((d) => d.isDirectory() && existsSync(path.join(dir, d.name, "brand.json")))
   .map((d) => d.name)
   .sort();
+if (!names.includes("open")) {
+  console.error("brands/open is missing. It is the default brand every other brand falls back to, so keep it: copy it to make your own instead of renaming it.");
+  process.exit(1);
+}
 const bad = names.filter((n) => !/^[a-z0-9_-]+$/.test(n));
 if (bad.length) { console.error(`Brand folder names must be lower case letters, digits, - or _: ${bad.join(", ")}`); process.exit(1); }
 // Compare every brand with the default one: a missing key falls back to the default (warn),
@@ -20,6 +24,7 @@ for (const n of names) {
   if (!existsSync(path.join(dir, n, "logo.svg"))) { console.error(`brands/${n}/logo.svg is missing`); failed = true; }
   let cfg;
   try { cfg = load(n); } catch (e) { console.error(`brands/${n}/brand.json is not valid JSON: ${e.message}`); failed = true; continue; }
+  if (cfg.timeZone) { try { new Intl.DateTimeFormat("en-US", { timeZone: cfg.timeZone }); } catch { console.error(`brands/${n}: timeZone "${cfg.timeZone}" isn't a time zone name, e.g. "Europe/London". See brands/README.md.`); failed = true; } }
   if (n === "open") continue;
   const missing = [], unknown = [];
   for (const [k, v] of Object.entries(base)) {

@@ -495,7 +495,7 @@ voter.post("/poll/:id/vote", async (c) => {
       return c.redirect(`/poll/${pollId}`);
     }
   }
-  const back = () => c.redirect(`/poll/${pollId}${code ? `?code=${code}` : ""}`);
+  const back = () => c.redirect(`/poll/${pollId}?${code ? `code=${code}&` : ""}retry=1`);
 
   let raw: unknown = null;
   try { raw = JSON.parse(form.ranking || "[]"); } catch { raw = null; }
@@ -552,9 +552,10 @@ voter.post("/poll/:id/vote", async (c) => {
     // A cap per network keeps a script from stuffing an Open poll (and the free plan's quota).
     // It is far above one room's pace: a whole class voting in the same minute stays under it.
     const net = (await hmacHex(c.get("secret"), `net:${clientIp(c)}`)).slice(0, 12);
-    const limit = Number(c.env.OPEN_NETWORK_LIMIT ?? "120");
+    const limit = Number(c.env.OPEN_NETWORK_LIMIT ?? "0");
     if (limit > 0 && (await count(c, "SELECT COUNT(*) AS n FROM ballot WHERE poll_id = ? AND net = ? AND submitted_at > ?", pollId, net, now - 60_000)) >= limit) {
-      flash(c, "Lots of ballots just came from this network. Wait a minute, then send yours again.", "error");
+      await run(c, "INSERT INTO hit (bucket, at) VALUES (?, ?)", `netcap:${pollId}`, now); // shown to the admin
+      flash(c, "Lots of ballots just came from this network. Your picks are saved: wait a minute, then send again.", "error");
       return back();
     }
     const hadCookie = !!voterCookie(c, pollId);

@@ -21,8 +21,9 @@
     "BRAND_PREVIEW": "0",
     // Fallback time zone, used only when the brand.json has no "timeZone".
     "DISPLAY_TZ": "America/Los_Angeles",
-    // Open mode: at most this many ballots a minute from one network in one poll. "0" turns it off.
-    "OPEN_NETWORK_LIMIT": "120",
+    // Open mode: at most this many ballots a minute from one network in one poll. "0" (the default) = no cap.
+    // A whole room on one WiFi shares a network, so only set this for a poll on the open internet, e.g. "120".
+    "OPEN_NETWORK_LIMIT": "0",
     // Optional. The address voters' phones use, e.g. https://vote.example.edu. Blank = the address admin is opened at.
     "PUBLIC_URL": ""
   },

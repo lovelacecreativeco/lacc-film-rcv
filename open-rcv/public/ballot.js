@@ -38,6 +38,7 @@
   $('ballot-form').addEventListener('submit', e => {
     if (picks.length === 0 || submitBtn.dataset.sent) { e.preventDefault(); return; }
     rankInput.value = JSON.stringify(picks);
+    try { sessionStorage.setItem(D.orderKey + ':picks', JSON.stringify(picks)); } catch (e) {}
     submitBtn.dataset.sent = '1';
     submitBtn.textContent = 'Sending…';
     submitBtn.style.opacity = '0.6';
@@ -161,5 +162,15 @@
     renderStep(); focusHeading('pick-label');
   });
 
-  renderStep();
+  // Sent back with an error (?retry=1): bring the voter's picks back, straight to the review.
+  let restored = false;
+  if (/[?&]retry=1/.test(location.search)) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(D.orderKey + ':picks') || 'null');
+      if (Array.isArray(saved) && saved.length && saved.every(id => ENTRIES.includes(id))) {
+        picks = saved.slice(0, maxPicks); restored = true;
+      }
+    } catch (e) {}
+  }
+  if (restored) { renderStep(); showReview(); } else renderStep();
 })();

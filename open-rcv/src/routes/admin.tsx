@@ -231,6 +231,7 @@ admin.get("/polls/:id", async (c) => {
     urlWarning: publicUrlWarning(c),
     place: Math.min(5, Math.max(1, parseInt(c.req.query("place") ?? "1", 10) || 1)),
     allBallots: c.req.query("all") === "1",
+    netcapRefused: await count(c, "SELECT COUNT(*) AS n FROM hit WHERE bucket = ?", `netcap:${poll.id}`),
   });
 });
 
