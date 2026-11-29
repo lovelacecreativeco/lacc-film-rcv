@@ -15,3 +15,6 @@ ts	id	event	commit	hash	note	result
 2026-11-29T10:43:03Z	grace-window	run	669ce92	54f9b80ee06e4e1e	exit 0, 0.2 s	holds
 2026-11-29T10:43:10Z	grace-window	sync	669ce92	54f9b80ee06e4e1e	read db.ts change: inGrace refuses once results_visible (round 1 F2); property amended to say so; check now enumerates published 0/1 (1034 checks); red run reseeded by removing that line	holds
 2026-11-29T10:43:10Z	grace-window	run	669ce92	54f9b80ee06e4e1e	exit 0, 0.1 s	holds
+2026-11-29T11:16:07Z	one-ballot-per-claim	run	7d6e3d1	ee2c70974b226389	exit 0, 17.5 s	holds
+2026-11-29T11:16:25Z	one-ballot-per-claim	sync	7d6e3d1	ee2c70974b226389	read voter.tsx change: network cap default off, refusal redirects with retry=1 and logs a netcap hit; the one-ballot logic (pinned token, claim batch, unique indexes) is unchanged; suite 114/114	holds
+2026-11-29T11:16:37Z	one-ballot-per-claim	run	7d6e3d1	ee2c70974b226389	exit 0, 16.7 s	holds
