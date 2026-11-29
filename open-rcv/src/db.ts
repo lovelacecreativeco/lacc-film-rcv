@@ -95,7 +95,7 @@ export async function bookStats(c: C, poll: Poll) {
 export function inGrace(poll: Poll, use: CodeUse | null, now = Date.now()): boolean {
   if (poll.is_open) return true;
   if (!(poll.require_code && poll.closed_at && use && use.opened_at)) return false;
-  return use.opened_at <= poll.closed_at && now - poll.closed_at <= GRACE_SECONDS * 1000;
+  return use.opened_at <= poll.closed_at && now - poll.closed_at < GRACE_SECONDS * 1000; // strictly inside, so "0 seconds left" means no late ballot can land
 }
 
 /** Seconds left in the grace window after Close (0 when results are final). */
