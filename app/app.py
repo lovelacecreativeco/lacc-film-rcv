@@ -988,14 +988,14 @@ def admin_toggle_require_code(poll_id):
     stop = refuse_while_open(poll, "changing the ballot-code setting")
     if stop:
         return stop
-    poll.require_code = not poll.require_code
+    mode = request.form.get("mode")
+    poll.require_code = (mode == "codes") if mode in ("open", "codes") else not poll.require_code
     if poll.require_code and poll.book is None:
         poll.book = CodeBook(name=f"{poll.name} codes")
     db.session.commit()
-    flash("Ballot codes are now required." if poll.require_code
-          else "Ballot codes turned off. Anyone with the link can vote once per browser, "
-               "and a private window counts as a new browser.",
-          "success" if poll.require_code else "error")
+    flash("Guarded voting: each voter needs a printed ballot code." if poll.require_code
+          else "Open voting: anyone with the link or the QR on the screen can vote, once per browser. "
+               "A private window counts as a new browser.", "success")
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
@@ -1058,9 +1058,19 @@ def admin_new_pin(poll_id):
 @app.route("/admin/polls/<int:poll_id>/pin/show")
 @admin_required
 def admin_show_pin(poll_id):
+    return redirect(url_for("admin_show_screen", poll_id=poll_id))
+
+
+@app.route("/admin/polls/<int:poll_id>/show")
+@admin_required
+def admin_show_screen(poll_id):
+    """Full-screen page for the projector: the poll's QR, its short link and the room PIN."""
     poll = Poll.query.get_or_404(poll_id)
+    base = public_base()
     return render_template("pin_show.html", poll=poll,
-                           slip_url=f"{public_base().split('://', 1)[-1]}/v")
+                           poll_url=f"{base}/poll/{poll.id}",
+                           short_url=f"{base.split('://', 1)[-1]}/poll/{poll.id}",
+                           url_warning=public_url_warning())
 
 
 # ── Admin: code books ─────────────────────────────────────────────────────────
@@ -1259,7 +1269,7 @@ def public_url_warning():
         return None
     host = request.host.split(":")[0]
     if host in ("localhost", "127.0.0.1", "0.0.0.0") or re.fullmatch(r"[\d.]+", host):
-        return (f"You opened admin at {request.host}, so slips would point there and may not open on "
+        return (f"You opened admin at {request.host}, so slips and the voting-screen QR would point there and may not open on "
                 "students' phones. Set PUBLIC_URL (for example https://vote.example.edu) or open admin "
                 "at the public address before printing.")
     return None

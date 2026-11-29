@@ -13,6 +13,14 @@
   .poll-card .info { flex: 1; }
   .poll-card .poll-name { font-weight: 700; font-size: 0.97rem; color: var(--text); }
   .poll-card .poll-meta { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+  .mode-pick { border: 0; padding: 0; margin: 0 0 0.75rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  .mode-pick legend { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin-bottom: 0.45rem; }
+  .mode-card { display: flex; gap: 0.55rem; align-items: flex-start; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 0.7rem 0.8rem; cursor: pointer; font-size: 0.8rem; color: var(--muted); line-height: 1.45; text-transform: none; letter-spacing: 0; margin: 0; }
+  .mode-card input { width: auto; margin-top: 0.2rem; accent-color: var(--accent); }
+  .mode-card strong { display: block; color: var(--text); font-size: 0.9rem; }
+  .mode-card:has(input:checked) { border: 2px solid var(--accent); }
+  @media (max-width: 520px) { .mode-pick { grid-template-columns: 1fr; } }
   .poll-card .badges    { display: flex; gap: 0.4rem; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
 </style>
 {% endblock %}
@@ -43,11 +51,18 @@
         <input type="number" name="top_n" id="top_n" value="5" min="1" max="20">
       </div>
     </div>
-    <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
-      <input type="checkbox" name="require_code" value="1" checked style="width:auto;">
-      Require a one-time ballot code (recommended: stops repeat voting from private windows)
-    </label>
-    <div class="form-group" style="margin:0 0 0.75rem 1.6rem; max-width:420px;">
+    <fieldset class="mode-pick">
+      <legend>Voting mode</legend>
+      <label class="mode-card">
+        <input type="radio" name="require_code" value="0" checked>
+        <span><strong>Open</strong> Students scan the QR on the screen. One ballot per phone browser. Good for a class session.</span>
+      </label>
+      <label class="mode-card">
+        <input type="radio" name="require_code" value="1">
+        <span><strong>Guarded</strong> Each voter needs a printed one-time ballot code. Use it for the showcase, or wherever cheating is likely.</span>
+      </label>
+    </fieldset>
+    <div class="form-group" id="book-row" style="margin:0 0 0.75rem; max-width:420px;">
       <label for="book">Code book</label>
       <select name="book" id="book" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:0.55rem 0.7rem; font:inherit; font-size:0.88rem;">
         <option value="new">New code book for this poll</option>
@@ -56,7 +71,7 @@
     </div>
     <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
       <input type="checkbox" name="require_pin" value="1" style="width:auto;">
-      Require a room PIN shown on the screen (use when the same slips work on more than one day)
+      Require a room PIN shown on the voting screen (keeps out people who aren't in the room, and lets the same slips work on more than one day)
     </label>
     <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; color:var(--text); margin-bottom:0.75rem; text-transform:none; letter-spacing:0;">
       <input type="checkbox" name="shuffle" value="1" checked style="width:auto;">
@@ -88,6 +103,7 @@
           </div>
         </div>
         <div class="badges">
+          <span class="badge badge-purple">{% if poll.require_code %}Guarded{% else %}Open voting{% endif %}</span>
           <span class="badge {% if poll.is_open %}badge-open{% else %}badge-closed{% endif %}">
             {% if poll.is_open %}OPEN{% else %}CLOSED{% endif %}
           </span>
@@ -100,4 +116,16 @@
   {% endif %}
 </div>
 
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // The code book only matters for guarded polls.
+  const bookRow = document.getElementById('book-row');
+  function syncBook() {
+    bookRow.style.display = document.querySelector('input[name="require_code"][value="1"]').checked ? "" : "none";
+  }
+  document.querySelectorAll('input[name="require_code"]').forEach(r => r.addEventListener('change', syncBook));
+  syncBook();
+</script>
 {% endblock %}

@@ -537,3 +537,49 @@ def test_code_book_pages_render():
     assert "Test codes" in c.get("/admin/books").get_data(as_text=True)
     assert "Polls using this book" in c.get(f"/admin/books/{book_of(pid)}").get_data(as_text=True)
     assert "Room PIN" in c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+
+
+def test_create_open_poll_needs_no_codes():
+    c = admin_client()
+    tok = csrf_from(c, "/admin")
+    c.post("/admin/polls/create", data={"name": "Cinema 001 class vote", "require_code": "0", "csrf_token": tok})
+    with app.app_context():
+        p = Poll.query.filter_by(name="Cinema 001 class vote").first()
+        assert not p.require_code and p.book_id is None
+        film = Film(poll_id=p.id, title="Only film", student="S")
+        db.session.add(film); db.session.commit()
+        pid, fid = p.id, film.id
+    r = c.post(f"/admin/polls/{pid}/open", data={"csrf_token": tok})
+    with app.app_context():
+        assert db.session.get(Poll, pid).is_open
+    assert cast(pid, [fid]).headers["Location"].endswith("/thanks")
+    assert counted(pid) == 1
+
+
+def test_mode_switch_sets_mode_and_is_locked_while_open():
+    c = admin_client()
+    pid, ids, _ = make_poll(require_code=False, codes=0, open_=False)
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    for _ in range(2):   # setting the same mode twice is not a toggle
+        c.post(f"/admin/polls/{pid}/codes/require", data={"mode": "codes", "csrf_token": tok})
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        assert p.require_code and p.book_id
+    c.post(f"/admin/polls/{pid}/codes/require", data={"mode": "open", "csrf_token": tok})
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        assert not p.require_code
+        p.is_open = True; db.session.commit()
+    c.post(f"/admin/polls/{pid}/codes/require", data={"mode": "codes", "csrf_token": tok})
+    with app.app_context():
+        assert not db.session.get(Poll, pid).require_code
+
+
+def test_voting_screen_shows_poll_qr_and_pin():
+    c = admin_client()
+    pid, ids, _ = make_poll(require_code=False, codes=0, require_pin=True)
+    html = c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
+    assert f'/poll/{pid}"' in html and "4321" in html and "One ballot per phone" in html
+    assert c.get(f"/admin/polls/{pid}/pin/show").headers["Location"].endswith(f"/admin/polls/{pid}/show")
+    # students can't see the PIN screen
+    assert app.test_client().get(f"/admin/polls/{pid}/show").status_code == 302

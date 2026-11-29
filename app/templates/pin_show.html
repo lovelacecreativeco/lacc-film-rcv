@@ -1,32 +1,83 @@
 {% extends "base.html" %}
-{% block title %}Room PIN — {{ poll.name }}{% endblock %}
+{% block title %}Vote — {{ poll.name }}{% endblock %}
 {% block body_class %}compact show{% endblock %}
 {% block head %}
 <style>
-  body.show { padding: 3vh 4vw; }
-  body.show .container { max-width: none; min-height: 90vh; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  body.show { padding: 4vh 5vw; }
+  body.show .container { max-width: none; min-height: 90vh; display: flex; flex-direction: column; justify-content: center; }
   body.show footer, body.show .flash-messages { display: none; }
-  .pin-eyebrow { font-size: clamp(1rem, 2vw, 2rem); color: var(--muted); font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; }
-  .pin-poll { font-size: clamp(1.6rem, 3.5vw, 3.6rem); font-weight: 900; margin: 1vh 0 4vh; }
-  .pin { font-size: clamp(6rem, 22vw, 22rem); font-weight: 900; letter-spacing: 0.08em; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
-  .pin-how { font-size: clamp(1rem, 2.2vw, 2.2rem); color: var(--text); margin-top: 5vh; line-height: 1.4; }
-  .pin-how code { background: none; color: var(--accent); font-size: inherit; }
-  .pin-off { font-size: clamp(1.4rem, 3vw, 3rem); color: var(--muted); }
+  .screen { display: grid; grid-template-columns: auto 1fr; gap: 5vw; align-items: center; max-width: 1600px; width: 100%; margin: 0 auto; }
+  .qr-box { background: #fff; padding: clamp(12px, 1.6vw, 28px); border-radius: 18px; line-height: 0; }
+  .qr-box canvas, .qr-box img { width: min(38vw, 62vh) !important; height: auto !important; image-rendering: pixelated; display: block; }
+  .eyebrow { font-size: clamp(1rem, 1.8vw, 1.9rem); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+  .eyebrow.open { color: var(--success); }
+  .eyebrow.wait { color: var(--muted); }
+  .poll-name { font-size: clamp(2rem, 4.4vw, 4.8rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; margin: 1.2vh 0 3.5vh; }
+  .how { font-size: clamp(1.1rem, 2.1vw, 2.2rem); line-height: 1.4; }
+  .url { font-size: clamp(1.1rem, 2.1vw, 2.2rem); font-weight: 800; color: var(--accent); word-break: break-all; margin-top: 1.2vh; }
+  .pin-wrap { margin-top: 4vh; }
+  .pin-label { font-size: clamp(0.9rem, 1.5vw, 1.6rem); color: var(--muted); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .pin { font-size: clamp(4rem, 11vw, 12rem); font-weight: 900; letter-spacing: 0.08em; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
+  .note { font-size: clamp(0.8rem, 1vw, 1rem); color: var(--muted); margin-top: 4vh; }
+  @media (max-aspect-ratio: 1/1) {
+    .screen { grid-template-columns: 1fr; text-align: center; justify-items: center; }
+    .qr-box canvas, .qr-box img { width: min(70vw, 45vh) !important; }
+  }
 </style>
 {% endblock %}
 {% block content %}
-<div class="pin-eyebrow">Voting is open</div>
-<div class="pin-poll">{{ poll.name }}</div>
-{% if poll.is_open and poll.require_pin and poll.room_pin %}
-  <div class="pin" aria-label="Room PIN {{ poll.room_pin }}">{{ poll.room_pin }}</div>
-  <div class="pin-how">Scan the QR on your slip, or go to <code>{{ slip_url }}</code><br>and enter this room PIN.</div>
-{% else %}
-  <div class="pin-off">{% if not poll.is_open %}Voting isn't open yet.{% else %}No room PIN for this poll. Scan the QR on your slip.{% endif %}</div>
-{% endif %}
+<div class="screen">
+  <div class="qr-box"><div id="qr" role="img" aria-label="QR code for {{ short_url }}"></div></div>
+  <div>
+    <div data-live="state">
+      {% if poll.is_open %}
+      <div class="eyebrow open">Voting is open</div>
+      {% else %}
+      <div class="eyebrow wait">Voting opens soon</div>
+      {% endif %}
+    </div>
+    <div class="poll-name">{{ poll.name }}</div>
+    <div class="how">
+      {% if poll.require_code %}
+        Scan the QR on your ballot slip.<br>Or scan this one and type the code from your slip.
+      {% else %}
+        Scan with your phone camera to vote.<br>One ballot per phone.
+      {% endif %}
+    </div>
+    <div class="url">{{ short_url }}</div>
+    <div data-live="pin">
+      {% if poll.require_pin %}
+      <div class="pin-wrap">
+        <div class="pin-label">Room PIN</div>
+        {% if poll.is_open and poll.room_pin %}
+        <div class="pin" aria-label="Room PIN {{ poll.room_pin }}">{{ poll.room_pin }}</div>
+        {% else %}
+        <div class="pin" style="color:var(--muted);">····</div>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% if url_warning %}<div class="note">{{ url_warning }}</div>{% endif %}
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
-  // Pick up a new PIN, or the poll closing, without anyone touching the laptop.
-  setTimeout(() => location.reload(), 15000);
+  if (window.QRCode) {
+    new QRCode(document.getElementById('qr'), { text: {{ poll_url | tojson }}, width: 512, height: 512, correctLevel: QRCode.CorrectLevel.M });
+  }
+  // Pick up the poll opening or closing, or a new PIN, without redrawing the QR.
+  setInterval(async () => {
+    try {
+      const r = await fetch(location.pathname, { cache: 'no-store' });
+      if (!r.ok || r.redirected) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      document.querySelectorAll('[data-live]').forEach(el => {
+        const fresh = doc.querySelector(`[data-live="${el.dataset.live}"]`);
+        if (fresh && fresh.innerHTML !== el.innerHTML) el.replaceWith(fresh);
+      });
+    } catch (e) {}
+  }, 5000);
 </script>
 {% endblock %}

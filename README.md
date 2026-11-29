@@ -14,6 +14,8 @@ Self-hosted, Docker-based. No student login required to vote.
 
 - **Multiple independent polls** — create a named poll for each event, on demand
 - **Step-by-step ballot wizard** — students pick their favorite, then their second, then their third... one question at a time. Clean, mobile-first, no confusion
+- **Open or guarded voting, per poll** — *Open*: students scan the QR on the screen, one ballot per phone browser (fine for a class session). *Guarded*: each voter needs a printed one-time code (for the showcase). Switch any time the poll is closed
+- **Voting screen** — one click puts a full-screen QR to the ballot, its short link and the room PIN on the projector. It updates by itself when you open the poll or make a new PIN
 - **One-time ballot codes** — print a slip per student (code + QR). Each code counts once per poll, so private windows, cleared cookies and second phones don't add votes
 - **Code books** — a named stack of slips for one audience (a class, the showcase crowd). Make and print it before any films exist; one slip works across every poll that uses the book (Day 1 and Day 2)
 - **Room PIN** (optional) — a 4-digit number on the projector, new each time the poll opens, so a slip only works for people in the room
@@ -121,23 +123,26 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 ### Setting up a poll
 
 1. Go to `/admin` and log in
-2. Click **Create Poll**. Give it a name, set the top-N picks (default 5) and leave **Require a one-time ballot code** ticked
+2. Click **Create Poll**. Give it a name, set the top-N picks (default 5) and pick a **Voting mode**:
+   - **Open** for a class session: no slips, students scan the QR on the screen. A private window or second phone can still vote again, and the ballot list flags phones that send more than one. Tick **room PIN** to keep out people who aren't in the room
+   - **Guarded** for the showcase, or wherever cheating is likely: each voter needs a printed one-time code
 3. Download the CSV template, fill in your film list and upload it
-4. Under **Ballot Codes**, check the code book (a new one is made with the poll, or pick an existing one), generate one code per expected voter plus ~15% spare, then **Print new slips** (QR + code, 3 per row)
-5. Click **Open Poll**
+4. Guarded only: under **Voting Mode**, check the code book (a new one is made with the poll, or pick an existing one), generate one code per expected voter plus ~15% spare, then **Print new slips** (QR + code, 3 per row)
+5. Click **Show voting screen** and put that tab on the projector. It shows "Voting opens soon" with the QR
+6. Click **Open Poll**. The screen switches to "Voting is open" (and shows the PIN) within a few seconds
 
 ### On voting night
 
-6. Hand **one slip per person** at the door, as they come in. Never leave the stack on a table, and never post the codes in a chat
-7. Students scan the QR (or open the URL and type the code) and pick their favorite, then second favorite, etc.
-8. Vote in the room, in a short window (for example 5 minutes after the last film), then click **Close Poll**. The page shows how many students have the ballot open; they get 90 seconds after Close to send it
-9. Before revealing, check the **Ballots** panel: does the count match the slips handed out and the people in the room? Any burst in the per-minute strip? **Void** what doesn't belong. Voided ballots stay listed and can be restored
-10. Results appear on your admin page — winner, 1st–5th place standings, round-by-round breakdown, and any tie-break explained
+7. Guarded polls only: hand **one slip per person** at the door, as they come in. Never leave the stack on a table, and never post the codes in a chat
+8. Students scan the QR on the screen or on their slip (or open the short link) and pick their favorite, then second favorite, etc.
+9. Vote in the room, in a short window (for example 5 minutes after the last film), then click **Close Poll**. The page shows how many students have the ballot open; they get 90 seconds after Close to send it
+10. Before revealing, check the **Ballots** panel: does the count match the slips handed out and the people in the room? Any burst in the per-minute strip? **Void** what doesn't belong. Voided ballots stay listed and can be restored
+11. Results appear on your admin page — winner, 1st–5th place standings, round-by-round breakdown, and any tie-break explained
 
 ### Revealing results (e.g. at a screening or festival)
 
-11. Wait for the 90-second late-ballot window to end, then click **Reveal Results to Public** — the public results page goes live (only while the poll is closed; reopening hides it again)
-12. On the projector, open **Projector view** (`/poll/<id>/results?show=1`). Press Space to reveal places from last to first. Students can open `/poll/<id>/results` on their phones
+12. Wait for the 90-second late-ballot window to end, then click **Reveal Results to Public** — the public results page goes live (only while the poll is closed; reopening hides it again)
+13. On the projector, open **Projector view** (`/poll/<id>/results?show=1`). Press Space to reveal places from last to first. Students can open `/poll/<id>/results` on their phones
 
 To hide the results again, click the same button to toggle off.
 
@@ -288,7 +293,7 @@ To clear just the ballots for a specific poll without losing films, use **Clear 
 | `/admin/polls/<id>` | Admin | Manage a poll, codes, ballots (void/restore), IRV results |
 | `/admin/books` | Admin | Code books: make, print and manage slips |
 | `/admin/books/<id>/print` | Admin | Printable ballot slips with QR codes |
-| `/admin/polls/<id>/pin/show` | Admin | Full-screen room PIN for the projector |
+| `/admin/polls/<id>/show` | Admin | Voting screen for the projector: QR to the ballot, short link, room PIN |
 
 ---
 
