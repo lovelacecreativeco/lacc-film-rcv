@@ -1,0 +1,27 @@
+{
+  // OpenRCV: one Worker, its static files and one D1 database. All on Cloudflare's free plan.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "open-rcv",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-08-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "public", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "open-rcv",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "rules": [{ "type": "Text", "globs": ["**/*.svg", "**/*.css"], "fallthrough": true }],
+  "vars": {
+    // Which folder in brands/ dresses the app. "open" is the neutral default, "lacc" is LACC Cinema & Television.
+    "BRAND": "open",
+    // Time zone for ballot times on admin pages.
+    "DISPLAY_TZ": "America/Los_Angeles",
+    // Optional. The address voters' phones use, e.g. https://vote.example.edu. Blank = the address admin is opened at.
+    "PUBLIC_URL": ""
+  },
+  "observability": { "enabled": true }
+}

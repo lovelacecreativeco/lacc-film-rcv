@@ -1,0 +1,869 @@
+import { raw } from "hono/html";
+import { categoryStyle } from "../brand";
+import { csrfToken, type C } from "../ctx";
+import { GRACE_SECONDS, localTime, ordinal, type Book, type Code, type Entry, type Poll, type ShownPlacement } from "../db";
+import type { BallotRow, BookSummary, ImportSource, PollSummary } from "../routes/admin";
+import { page } from "./layout";
+import { RoundsBreakdown } from "./results";
+
+const Csrf = ({ c }: { c: C }) => <input type="hidden" name="csrf_token" value={csrfToken(c)} />;
+const s = (n: number, word: string, plural = word + "s") => `${n} ${n === 1 ? word : plural}`;
+const cap = (w: string) => w[0].toUpperCase() + w.slice(1);
+
+function adminPage(c: C, title: string, body: unknown, opts: { live?: boolean; status?: number } = {}) {
+  return page(c, {
+    title: `${title} · ${c.get("brand").config.name} admin`,
+    head: <><link rel="stylesheet" href="/admin.css" /><link rel="stylesheet" href="/results.css" /></>,
+    scripts: <script src="/admin.js" defer></script>,
+    bodyClass: opts.live ? "admin live" : "admin",
+  }, (
+    <>
+      {opts.live ? raw('<script>document.body.dataset.live="1"</script>') : null}
+      {body}
+    </>
+  ), opts.status ?? 200);
+}
+
+function Nav({ c, crumbs, children }: { c: C; crumbs: [string, string][]; children?: unknown }) {
+  return (
+    <nav class="admin-nav">
+      <span class="nav-title">
+        {crumbs.map(([href, label], i) => (
+          <>
+            {i ? <span style="color:var(--border); margin:0 0.4rem;">/</span> : null}
+            {href ? <a href={href} style="color:var(--muted); text-decoration:none; font-size:0.85rem;">{label}</a> : label}
+          </>
+        ))}
+      </span>
+      {children}
+      <form method="post" action="/admin/logout" style="display:inline;"><Csrf c={c} /><button class="btn btn-ghost btn-sm">Log out</button></form>
+    </nav>
+  );
+}
+
+// ── Login and first-run setup ────────────────────────────────────────────────
+export function AdminLogin(c: C, status = 200) {
+  return adminPage(c, "Log in", (
+    <div class="card" style="max-width:380px; margin:0 auto;">
+      <h2>Organizer login</h2>
+      <form method="post" action="/admin/login">
+        <Csrf c={c} />
+        <div class="form-group" style="margin-bottom:1rem;">
+          <label for="password">Password</label>
+          <input type="password" name="password" id="password" autofocus required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Log in</button>
+      </form>
+    </div>
+  ), { status });
+}
+
+export function AdminSetup(c: C, problem: string) {
+  return adminPage(c, "Set up", (
+    <div class="card" style="max-width:560px; margin:0 auto;">
+      <div class="eyebrow" style="margin-bottom:0.5rem;">One step left</div>
+      <h2>Set the admin password</h2>
+      <p class="lead">{problem} Admin stays locked until it is at least 10 characters and not a known default.</p>
+      <ol style="margin:0 0 1rem 1.2rem; line-height:1.8;">
+        <li>In the Cloudflare dashboard open <strong>Workers &amp; Pages</strong>, then this Worker.</li>
+        <li>Go to <strong>Settings → Variables and Secrets</strong> and add a secret named <code>ADMIN_PASSWORD</code>.</li>
+        <li>Or from a terminal: <code>npx wrangler secret put ADMIN_PASSWORD</code></li>
+        <li>Reload this page.</li>
+      </ol>
+      <p class="muted small">Running it on your own computer? Put <code>ADMIN_PASSWORD=...</code> in a file named <code>.dev.vars</code> (see <code>.dev.vars.example</code>).</p>
+    </div>
+  ), { status: 503 });
+}
+
+// ── Home ─────────────────────────────────────────────────────────────────────
+export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
+  const W = c.get("brand").config.words;
+  return adminPage(c, "Polls", (
+    <>
+      <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a></Nav>
+      <div class="card">
+        <div class="section-label">Create a poll</div>
+        <form method="post" action="/admin/polls/create">
+          <Csrf c={c} />
+          <div class="form-row">
+            <div class="form-group" style="flex:2;">
+              <label for="name">Poll name *</label>
+              <input type="text" name="name" id="name" placeholder="e.g. Spring showcase" required maxlength={200} />
+            </div>
+            <div class="form-group" style="max-width:110px;">
+              <label for="top_n">Picks</label>
+              <input type="number" name="top_n" id="top_n" value="5" min="1" max="20" />
+            </div>
+          </div>
+          <fieldset class="mode-pick">
+            <legend>Voting mode</legend>
+            <label class="mode-card"><input type="radio" name="require_code" value="0" required />
+              <span><strong>Open</strong>{cap(W.voters)} scan the QR on the screen. No slips. A private window or a second phone can vote again, and it isn't flagged. Fine for a class or a meetup.</span></label>
+            <label class="mode-card"><input type="radio" name="require_code" value="1" required />
+              <span><strong>Guarded</strong>Each voter needs a printed one-time ballot code. Use it for the big event, or wherever cheating is likely.</span></label>
+          </fieldset>
+          <div class="form-group" id="book-row" style="margin:0 0 0.75rem; max-width:420px;">
+            <label for="book">Code book</label>
+            <select name="book" id="book">
+              <option value="new">New code book for this poll</option>
+              {books.map((b) => <option value={String(b.id)}>{b.name}</option>)}
+            </select>
+          </div>
+          <div class="form-group" style="margin:0 0 0.75rem; max-width:420px;">
+            <label for="room">Room check</label>
+            <select name="room" id="room">
+              <option value="scan" selected>Scan the screen: QR changes every 20 s, a shared link stops working within a minute</option>
+              <option value="pin">Room PIN: 4 digits on the screen</option>
+              <option value="none">None: anyone with the link</option>
+            </select>
+          </div>
+          <label class="check"><input type="checkbox" name="shuffle" value="1" checked />Show {W.entries} in a random order on each ballot, so nothing wins by being first</label>
+          <div class="form-group" style="margin-bottom:0.75rem;">
+            <label for="description">Description (optional)</label>
+            <textarea name="description" id="description" maxlength={2000}></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Create poll</button>
+        </form>
+        {raw(`<script>(function(){const r=document.getElementById('book-row');const f=()=>{r.style.display=document.querySelector('input[name="require_code"][value="1"]').checked?'':'none'};document.querySelectorAll('input[name="require_code"]').forEach(x=>x.addEventListener('change',f));f();})()</script>`)}
+      </div>
+      <div class="card">
+        <div class="section-label">All polls ({polls.length})</div>
+        {polls.length ? polls.map((p) => (
+          <a href={`/admin/polls/${p.id}`} class="poll-card">
+            <div class="info">
+              <div class="name">{p.name}</div>
+              <div class="meta">{s(p.entries, W.entry, W.entries)} · {s(p.ballots, "ballot")} · created {localTime(c, p.created_at, { month: "short", day: "numeric", year: "numeric" })}</div>
+            </div>
+            <div class="badges">
+              <span class="badge badge-accent">{p.require_code ? "Guarded" : "Open voting"}</span>
+              <span class={`badge ${p.is_open ? "badge-open" : "badge-closed"}`}>{p.is_open ? "OPEN" : "CLOSED"}</span>
+            </div>
+          </a>
+        )) : <p class="muted small">No polls yet. Create one above.</p>}
+      </div>
+    </>
+  ));
+}
+
+// ── Poll ─────────────────────────────────────────────────────────────────────
+export interface AdminPollData {
+  poll: Poll; entries: Entry[]; counted: number; voided: number; ballotRows: BallotRow[];
+  timeline: { minute: string; label: string; count: number; pct: number }[]; peak: number;
+  stats: { total: number; used: number; printed: number; unprinted: number; onBallot: number };
+  everOpened: boolean; placements: ShownPlacement[]; tiePlaces: number[]; book: Book | null; bookPolls: number;
+  books: Book[]; sources: ImportSource[]; sharedPhones: number; codeless: number; qrGroups: { via: string; count: number }[];
+  graceLeft: number; door: string; doorLeft: number; urlWarning: string | null;
+}
+
+export function AdminPoll(c: C, d: AdminPollData) {
+  const b = c.get("brand").config;
+  const W = b.words;
+  const { poll, stats } = d;
+  const room = poll.require_scan ? "scan" : poll.require_pin ? "pin" : "none";
+  const canOpen = d.entries.length > 0 && !(poll.require_code && stats.total <= stats.used);
+  return adminPage(c, poll.name, (
+    <>
+      <Nav c={c} crumbs={[["/admin", "← All polls"], ["", poll.name]]}>
+        <a href={`/poll/${poll.id}`} target="_blank" class="btn btn-ghost btn-sm">View ballot ↗</a>
+      </Nav>
+
+      <div class="card" data-live="status">
+        <div class="section-label">Poll status</div>
+        <div class="action-grid" style="margin-bottom:1.25rem;">
+          <span class={`badge ${poll.is_open ? "badge-open" : "badge-closed"}`}>{poll.is_open ? "Open" : "Closed"}</span>
+          <span class="badge badge-accent">{s(d.counted, "ballot")}</span>
+          {d.voided ? <span class="badge badge-closed">{d.voided} voided</span> : null}
+          {poll.is_open && poll.require_code ? <span class="badge badge-accent">{stats.onBallot} on the ballot now</span> : null}
+          <span class="badge badge-accent">{poll.require_code ? "Guarded: ballot codes" : "Open voting"}{poll.require_scan ? " + scan the screen" : poll.require_pin ? " + room PIN" : ""}</span>
+          <span class="badge badge-accent">{s(d.entries.length, W.entry, W.entries)}</span>
+          <span class="muted" style="font-size:0.8rem;">Ballot link: <code>/poll/{poll.id}</code></span>
+        </div>
+        {poll.wrong_codes ? (
+          <form method="post" action={`/admin/polls/${poll.id}/lockouts/clear`} class="inline-form muted" style="margin:-0.5rem 0 1rem; font-size:0.82rem;">
+            <Csrf c={c} />
+            <span>{poll.wrong_codes} wrong code(s) or PIN(s) tried. A voter who can't get in can try again after you</span>
+            <button class="btn btn-ghost btn-sm">Clear lockouts</button>
+          </form>
+        ) : null}
+        {!d.everOpened ? (
+          <ul class="checklist">
+            <li class={d.entries.length ? "done" : ""}><span class="box">{d.entries.length ? "✓" : "1"}</span><span class="t">Add {W.entries} ({d.entries.length}) <a href="#add-entries">below</a></span></li>
+            {poll.require_code ? (
+              <>
+                <li class={stats.total ? "done" : ""}><span class="box">{stats.total ? "✓" : "2"}</span><span class="t">Pick a code book with a slip per voter ({stats.total} codes) <a href="#codes">below</a></span></li>
+                <li class={stats.printed ? "done" : ""}><span class="box">{stats.printed ? "✓" : "3"}</span><span class="t">Print the slips ({stats.printed} printed) and hand one to each person at the door</span></li>
+              </>
+            ) : null}
+            <li><span class="box">{poll.require_code ? 4 : 2}</span><span class="t">Put the voting screen on the projector, then open the poll</span></li>
+          </ul>
+        ) : null}
+        <div class="action-grid">
+          <a href={`/admin/polls/${poll.id}/show`} target="_blank" class={`btn ${poll.is_open ? "btn-primary" : "btn-secondary"}`}>Show voting screen ↗</a>
+          <form method="post" action={`/admin/polls/${poll.id}/screen/new`} data-confirm="Make a new screen link? The screen that is up now stops working and must be opened again. Use this if someone photographed the projector address bar.">
+            <Csrf c={c} /><button class="btn btn-ghost btn-sm">New screen link</button>
+          </form>
+          {poll.is_open ? (
+            <form method="post" action={`/admin/polls/${poll.id}/close`}
+              data-confirm={`Close voting now?${poll.require_code && stats.onBallot ? ` ${stats.onBallot} voter(s) have the ballot open; they get ${GRACE_SECONDS} seconds to send it.` : ""}`}>
+              <Csrf c={c} /><button class="btn btn-danger">Close poll</button>
+            </form>
+          ) : (
+            <>
+              <form method="post" action={`/admin/polls/${poll.id}/open`}>
+                <Csrf c={c} />
+                <button class="btn btn-primary" disabled={!canOpen} title={canOpen ? undefined : `Add ${W.entries}${poll.require_code ? " and ballot codes" : ""} first`}>
+                  {d.everOpened ? "Reopen poll" : "Open poll"}
+                </button>
+              </form>
+              {d.counted > 0 && d.graceLeft ? (
+                <span class="badge badge-accent">Still counting: late ballots for {d.graceLeft} more seconds. Reload to reveal.</span>
+              ) : d.counted > 0 ? (
+                <>
+                  <form method="post" action={`/admin/polls/${poll.id}/results/toggle`}
+                    data-confirm={d.tiePlaces.length && !poll.results_visible ? `Place ${d.tiePlaces.join(", ")} was decided by a tie-break. Reveal anyway?` : undefined}>
+                    <Csrf c={c} />
+                    <button class={`btn ${poll.results_visible ? "btn-ghost" : "btn-secondary"}`}>{poll.results_visible ? "Hide public results" : "Reveal results to public"}</button>
+                  </form>
+                  <a href={`/admin/polls/${poll.id}/export/winners`} class="btn btn-ghost btn-sm">Export winners CSV</a>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+        {d.tiePlaces.length && !poll.is_open ? (
+          <div class="warn-box" style="margin:1rem 0 0;">
+            Place{d.tiePlaces.length > 1 ? "s" : ""} {d.tiePlaces.join(", ")} {d.tiePlaces.length > 1 ? "were" : "was"} decided by a tie-break.
+            Read the note in the round breakdown below before you reveal, so you can explain it to the room.
+          </div>
+        ) : null}
+        {poll.results_visible && !poll.is_open ? (
+          <div class="public-box">
+            <div class="section-label" style="margin-bottom:0.4rem;">Public results</div>
+            <div class="action-grid">
+              <a href={`/poll/${poll.id}/results?show=1`} target="_blank" class="btn btn-primary btn-sm">Open projector view ↗</a>
+              <a href={`/poll/${poll.id}/results`} target="_blank" class="btn btn-ghost btn-sm">Phone results page ↗</a>
+              <code style="user-select:all;">/poll/{poll.id}/results</code>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div class="card" id="codes" data-live="codes">
+        <div class="section-label">Voting mode</div>
+        <div class="mode-switch" role="group" aria-label="Voting mode">
+          {([["open", "Open", `${cap(W.voters)} scan the QR on the screen. A private window or second phone can vote again. Fine for a class or meetup.`],
+            ["codes", "Guarded", "Each voter needs a printed one-time code. Use it when cheating is likely."]] as const).map(([value, title, blurb]) => {
+            const on = (value === "codes") === !!poll.require_code;
+            return (
+              <form method="post" action={`/admin/polls/${poll.id}/codes/require`}
+                data-confirm={d.counted && !on ? `This poll already has ${d.counted} counted ballot(s). They keep counting after the switch${value === "codes" ? "; you can void the ones without a code from the Ballots list." : "."}` : undefined}>
+                <Csrf c={c} /><input type="hidden" name="mode" value={value} />
+                <button class={`mode-opt${on ? " on" : ""}`} disabled={on || !!poll.is_open} aria-pressed={on ? "true" : "false"}>
+                  <span class="mode-title">{title}{on ? " ✓" : ""}</span><span class="mode-blurb">{blurb}</span>
+                </button>
+              </form>
+            );
+          })}
+        </div>
+        {poll.require_code && d.book ? (
+          <>
+            <p class="muted" style="font-size:0.85rem; margin-bottom:1rem; line-height:1.55;">
+              This poll uses the code book <a href={`/admin/books/${d.book.id}`} style="font-weight:700;">{d.book.name}</a>.
+              Each slip votes once in this poll{d.bookPolls > 1 ? `, and once in each of the other ${d.bookPolls - 1} poll(s) using this book` : ""}.
+            </p>
+            <div class="stat-row">
+              <div><div class="n">{stats.total}</div><div class="l">Codes in book</div></div>
+              <div><div class="n">{stats.used}</div><div class="l">Voted here</div></div>
+              <div><div class="n">{stats.printed}</div><div class="l">Printed</div></div>
+              {poll.wrong_codes ? <div><div class="n" style="color:var(--error);">{poll.wrong_codes}</div><div class="l">Wrong codes tried</div></div> : null}
+            </div>
+            {d.urlWarning ? <div class="warn-box">{d.urlWarning}</div> : null}
+            <div class="action-grid">
+              <form method="post" action={`/admin/books/${d.book.id}/generate`} class="inline-form">
+                <Csrf c={c} /><input type="hidden" name="back" value={`/admin/polls/${poll.id}#codes`} />
+                <input type="number" name="count" value={stats.total === 0 ? "40" : "10"} min="1" max="1000" aria-label="How many codes" />
+                <button class="btn btn-secondary btn-sm">Generate codes</button>
+              </form>
+              {stats.unprinted ? <a href={`/admin/books/${d.book.id}/print`} target="_blank" class="btn btn-ghost btn-sm">Print {s(stats.unprinted, "new slip")} ↗</a> : null}
+              <a href={`/admin/books/${d.book.id}`} class="btn btn-ghost btn-sm">Manage code book</a>
+            </div>
+          </>
+        ) : poll.require_code ? (
+          <div class="warn-box">Codes are required but no code book is picked. Pick one below.</div>
+        ) : (
+          <p class="muted" style="font-size:0.85rem; line-height:1.55;">
+            Anyone with the link can vote once <em>per browser</em>. A private window or a second phone counts as a new voter and is not flagged;
+            a burst shows up in the per-minute strip under Ballots.{room === "none" ? " Pick a room check below to make voting from outside the room harder." : ""}
+          </p>
+        )}
+        {!poll.is_open ? (
+          <>
+            {poll.require_code ? (
+              <form method="post" action={`/admin/polls/${poll.id}/book`} class="inline-form" style="margin-top:1rem;">
+                <Csrf c={c} />
+                <label for="book-pick" style="text-transform:none; letter-spacing:0;">Use code book</label>
+                <select name="book" id="book-pick" style="width:auto;">
+                  {d.books.map((bk) => <option value={String(bk.id)} selected={poll.book_id === bk.id}>{bk.name}</option>)}
+                  <option value="new">New code book for this poll</option>
+                </select>
+                <button class="btn btn-ghost btn-sm">Switch</button>
+              </form>
+            ) : null}
+            <div class="muted" style="font-size:0.85rem; margin-top:1rem; line-height:1.55;">
+              {W.Entry} order: <strong style="color:var(--text);">{poll.shuffle ? "random on each ballot" : "upload order on every ballot"}</strong>.
+              {poll.shuffle ? "" : ` The first ${W.entries} on the list get seen most on a phone.`}
+            </div>
+            <form method="post" action={`/admin/polls/${poll.id}/shuffle`} style="margin-top:0.5rem; display:inline-block;">
+              <Csrf c={c} /><button class="btn btn-ghost btn-sm">{poll.shuffle ? "Use upload order" : `Shuffle ${W.entry} order`}</button>
+            </form>
+          </>
+        ) : <p class="muted" style="font-size:0.78rem; margin-top:0.85rem;">Close the poll to change the voting mode or settings.</p>}
+      </div>
+
+      <div class="card" id="pin" data-live="pin">
+        <div class="section-label">Room check</div>
+        <div class="mode-switch three" role="group" aria-label="Room check">
+          {([["scan", "Scan the screen", `${cap(W.voters)} must scan the QR on the voting screen. It changes every 20 seconds, so a shared link or photo stops working within a minute.`],
+            ["pin", "Room PIN", `${cap(W.voters)} type a 4-digit PIN from the screen. Easy to text to a friend.`],
+            ["none", "None", "Anyone with the link can vote."]] as const).map(([value, title, blurb]) => {
+            const on = value === room;
+            return (
+              <form method="post" action={`/admin/polls/${poll.id}/room`}>
+                <Csrf c={c} /><input type="hidden" name="mode" value={value} />
+                <button class={`mode-opt${on ? " on" : ""}`} disabled={on || !!poll.is_open} aria-pressed={on ? "true" : "false"}>
+                  <span class="mode-title">{title}{on ? " ✓" : ""}</span><span class="mode-blurb">{blurb}</span>
+                </button>
+              </form>
+            );
+          })}
+        </div>
+        {poll.require_scan && poll.is_open ? (
+          <div class="door-box">
+            {d.door ? (
+              <>
+                <div>
+                  <div class="section-label" style="margin:0;">Door code, for one {W.voter}</div>
+                  <div class="door-code">{d.door}</div>
+                </div>
+                <div class="muted" style="flex:1; min-width:200px; font-size:0.82rem; line-height:1.5;">
+                  Say it quietly to the {W.voter} who can't scan. They tap "Can't scan?" and type it.
+                  It works <strong>once</strong>, for the next {Math.floor(d.doorLeft / 60)}:{String(d.doorLeft % 60).padStart(2, "0")}. Never put it on the projector.
+                </div>
+              </>
+            ) : <div class="muted" style="flex:1; min-width:200px; font-size:0.82rem; line-height:1.5;">A {W.voter} whose phone can't scan? Make a door code: it works once, for 2 minutes.</div>}
+            <form method="post" action={`/admin/polls/${poll.id}/door/new`}>
+              <Csrf c={c} /><button class={`btn ${d.door ? "btn-ghost" : "btn-secondary"} btn-sm`}>{d.door ? "New door code" : `Let one ${W.voter} in`}</button>
+            </form>
+          </div>
+        ) : null}
+        {poll.require_pin && poll.is_open && poll.room_pin ? (
+          <div class="action-grid" style="margin-bottom:0.85rem;">
+            <div class="big-pin">{poll.room_pin}</div>
+            <a href={`/admin/polls/${poll.id}/show`} target="_blank" class="btn btn-primary btn-sm">Show on projector ↗</a>
+            <form method="post" action={`/admin/polls/${poll.id}/pin/new`} data-confirm="Make a new PIN? Voters who have not voted yet will need the new one.">
+              <Csrf c={c} /><button class="btn btn-ghost btn-sm">New PIN</button>
+            </form>
+          </div>
+        ) : null}
+        <p class="muted" style="font-size:0.85rem; line-height:1.55;">
+          {room === "scan" ? `Put the voting screen on the projector. Each scan counts once, but a QR link copied off the screen still works for about a minute, so the Ballots list shows how many ballots came from each QR. ${poll.require_code ? "A voter who scans their slip is asked to scan the screen next; their code is kept. " : ""}It doesn't stop someone in the room voting again from a private window${poll.require_code ? "" : "; Guarded mode does"}.`
+            : room === "pin" ? "The PIN changes every time the poll opens, which makes voting from home harder. Anyone in the room can still text it to a friend, so press New PIN halfway through a long session."
+            : "Pick a room check to make voting from outside the room harder."}
+          {poll.is_open ? " Close the poll to change the room check." : ""}
+        </p>
+      </div>
+
+      {!poll.is_open && d.counted > 0 ? (
+        <div class="card">
+          <div class="section-label">Results, admin only</div>
+          {d.placements[0] ? <div class="winner-banner"><div class="lbl">Winner by ranked choice</div><div class="name">{d.placements[0].label}</div></div> : null}
+          <div style="margin-bottom:1.25rem;">
+            {d.placements.map((p) => (
+              <div class={`standing${p.place === 1 ? " first" : ""}`}>
+                <div class="n">{p.place}</div>
+                <div class="mono" style="width:5rem; flex-shrink:0;">{ordinal(p.place)} place</div>
+                <div class="t">{p.label}</div>
+              </div>
+            ))}
+          </div>
+          <details class="rounds" open={d.tiePlaces.length > 0}>
+            <summary>Round-by-round breakdown</summary>
+            <RoundsBreakdown placements={d.placements} />
+          </details>
+        </div>
+      ) : !poll.is_open && d.everOpened ? <div class="card muted" style="text-align:center;">No ballots have been sent yet.</div> : null}
+
+      {d.everOpened ? (
+        <div class="card" id="ballots" data-live="ballots">
+          <div class="section-label">Ballots ({d.counted} counted{d.voided ? `, ${d.voided} voided` : ""})</div>
+          {d.ballotRows.length ? (
+            <>
+              <p class="muted" style="font-size:0.82rem; margin-bottom:0.75rem; line-height:1.5;">
+                Ballots per minute, oldest first. A tall red bar is a burst worth a look: compare it with how many people were in the room.
+                Void a ballot to stop it counting. It stays in the list and can be restored.
+              </p>
+              {poll.require_code && d.codeless ? (
+                <form method="post" action={`/admin/polls/${poll.id}/ballots/void-bulk`} class="warn-box inline-form" data-confirm={`Void the ${d.codeless} ballot(s) sent without a code? Each can be restored from the list.`}>
+                  <Csrf c={c} /><input type="hidden" name="nocode" value="1" />
+                  <span style="flex:1;">{s(d.codeless, "counted ballot")} came in while this poll was Open, without a code. They still count.</span>
+                  <button class="btn btn-ghost btn-sm">Void ballots without a code</button>
+                </form>
+              ) : null}
+              {d.qrGroups.length ? (
+                <div class="muted" style="margin-bottom:0.85rem; font-size:0.82rem;">
+                  <div style="margin-bottom:0.35rem;">Ballots per QR code on the screen. One QR shows for 20 seconds; a count much higher than the people who scanned then is a shared link.</div>
+                  {d.qrGroups.slice(0, 6).map((g) => (
+                    <form method="post" action={`/admin/polls/${poll.id}/ballots/void-bulk`} class="inline-form" style="margin:0.2rem 0;"
+                      data-confirm={`Void the ${g.count} ballot(s) ${g.via === "door" ? "from door codes" : "from this QR"}? Honest ones go too; restore them from the list.`}>
+                      <Csrf c={c} /><input type="hidden" name="via" value={g.via} />
+                      <span class="mono" style={`min-width:7.5rem; display:inline-block;${g.count >= 15 ? " color:var(--error); font-weight:700;" : ""}`}>{g.via === "door" ? "Door codes" : `QR #${g.via.slice(-4)}`}: {g.count}</span>
+                      <button class="btn btn-ghost btn-sm">Void these</button>
+                    </form>
+                  ))}
+                </div>
+              ) : null}
+              {d.sharedPhones ? (
+                <div class="warn-box">
+                  {s(d.sharedPhones, "phone")} sent more than one ballot (marked in red, e.g. <span class="mono">#7 ×3</span>).
+                  That can be someone lending their phone, or one person voting with collected slips. Ask, then Void if needed.
+                </div>
+              ) : null}
+              <div class="timeline">
+                {d.timeline.map((t) => {
+                  const hot = d.peak >= 8 && t.count >= d.peak * 0.8;
+                  return (
+                    <div class="tl-row">
+                      <span class="t">{t.label}</span>
+                      <span class={`b${hot ? " hot" : ""}`} style={`width:${t.pct * 0.8}%`}></span>
+                      <span>{t.count}</span>
+                      {hot ? (
+                        <form method="post" action={`/admin/polls/${poll.id}/ballots/void-bulk`} style="margin-left:auto;"
+                          data-confirm={`Void every counted ballot sent at ${t.label}? Honest ballots from that minute are voided too; restore them one by one from the list.`}>
+                          <Csrf c={c} /><input type="hidden" name="minute" value={t.minute} />
+                          <button class="btn btn-ghost btn-sm">Void this minute</button>
+                        </form>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+              <div class="table-wrap">
+                <table class="ballot-table">
+                  <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Phone</th><th>Picks</th><th></th></tr></thead>
+                  <tbody>
+                    {d.ballotRows.map((r) => (
+                      <tr class={r.voided ? "voided" : ""}>
+                        <td class="mono">{r.id}</td>
+                        <td class="mono">{localTime(c, r.at, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</td>
+                        <td class="mono">{r.code ?? "—"}</td>
+                        <td class={`mono${r.phoneCount > 1 ? " hot" : ""}`} title={r.phoneCount > 1 ? `${r.phoneCount} ballots came from this phone` : undefined}>
+                          {r.phone ? `#${r.phone}${r.phoneCount > 1 ? ` ×${r.phoneCount}` : ""}` : "—"}
+                        </td>
+                        <td>{r.picks.join(" › ")}</td>
+                        <td>
+                          <form method="post" action={`/admin/polls/${poll.id}/ballots/${r.id}/void`}>
+                            <Csrf c={c} /><button class="btn btn-ghost btn-sm">{r.voided ? "Restore" : "Void"}</button>
+                          </form>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <a href={`/admin/polls/${poll.id}/ballots/export`} class="btn btn-ghost btn-sm" style="margin-top:0.75rem;">Export all ballots CSV</a>
+            </>
+          ) : <p class="muted small">No ballots yet.</p>}
+        </div>
+      ) : null}
+
+      {!poll.is_open && d.sources.length ? (
+        <div class="card" id="import">
+          <div class="section-label">Import winners from other polls</div>
+          <p class="muted" style="font-size:0.85rem; margin-bottom:0.85rem; line-height:1.55;">
+            For a final round: copy the top {W.entries} from each earlier poll, with all their details. Each notes where it placed.
+            Running it again skips {W.entries} already imported.
+          </p>
+          <form method="post" action={`/admin/polls/${poll.id}/import`}>
+            <Csrf c={c} />
+            <div style="display:flex; flex-direction:column; gap:0.4rem; margin-bottom:0.85rem;">
+              {d.sources.map((src) => (
+                <label class="check" style="margin:0;">
+                  <input type="checkbox" name="source" value={String(src.id)} aria-label={src.name} disabled={!!src.counting} />
+                  {src.name} <span class="muted" style="font-size:0.8rem;">{src.ballots} ballots{src.counting ? " · still counting" : ""}</span>
+                </label>
+              ))}
+            </div>
+            <div class="inline-form">
+              <label for="import-top" style="text-transform:none; letter-spacing:0;">Top</label>
+              <input type="number" name="top" id="import-top" value="3" min="1" max="5" />
+              <span class="muted small">from each</span>
+              <button class="btn btn-secondary btn-sm">Import winners</button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {poll.is_open ? <div class="card muted small">Close the poll to add, import or remove {W.entries}.</div> : (
+        <>
+          <div class="card" id="add-entries">
+            <div class="section-label">Add {W.entry === "entry" ? "an entry" : `a ${W.entry}`}</div>
+            <form method="post" action={`/admin/polls/${poll.id}/entries/add`}>
+              <Csrf c={c} />
+              <div class="form-row">
+                <div class="form-group" style="flex:2;"><label for="e-title">Title *</label><input type="text" id="e-title" name="title" required maxlength={200} /></div>
+                <div class="form-group"><label for="e-creator">{W.creator}</label><input type="text" id="e-creator" name="creator" maxlength={200} /></div>
+              </div>
+              <div class="form-row">
+                <div class="form-group"><label for="e-tags">{W.tags}</label><input type="text" id="e-tags" name="tags" placeholder="comma separated" maxlength={100} /></div>
+                <div class="form-group"><label for="e-cat">{W.category}</label><input type="text" id="e-cat" name="category" maxlength={50} /></div>
+                <div class="form-group"><label for="e-d1">{W.detail1}</label><input type="text" id="e-d1" name="detail1" maxlength={100} /></div>
+                <div class="form-group"><label for="e-d2">{W.detail2}</label><input type="text" id="e-d2" name="detail2" maxlength={50} /></div>
+                <div style="display:flex; align-items:flex-end;"><button type="submit" class="btn btn-primary">Add</button></div>
+              </div>
+            </form>
+          </div>
+          <div class="card">
+            <div class="section-label">Import {W.entries} from CSV</div>
+            <p class="muted" style="font-size:0.85rem; margin-bottom:0.85rem; line-height:1.55;">
+              Columns: {["title", W.creator, W.tags, W.category, W.detail1, W.detail2].map((h, i) => <>{i ? ", " : ""}<code>{h.toLowerCase()}</code></>)}.
+              Only <code>title</code> is required. Separate several {W.tags.toLowerCase()} with commas. Download the template to start.
+            </p>
+            <form method="post" action={`/admin/polls/${poll.id}/entries/upload`} enctype="multipart/form-data">
+              <Csrf c={c} />
+              <div class="upload-zone" id="upload-zone" tabindex={0} role="button" aria-label="Choose a CSV file">
+                <p>Click to choose a .csv file, or drag one here</p>
+                <div id="csv-filename"></div>
+                <input type="file" name="csv_file" id="csv-file" accept=".csv" style="display:none;" required />
+              </div>
+              <div class="action-grid">
+                <button type="submit" class="btn btn-secondary">Upload and import</button>
+                <a href="/admin/entries/template" class="btn btn-ghost btn-sm">Download template</a>
+              </div>
+            </form>
+          </div>
+        </>
+      )}
+
+      <div class="card">
+        <div class="section-label">{W.Entries} on the ballot ({d.entries.length})</div>
+        {d.entries.length ? d.entries.map((e) => {
+          const cat = categoryStyle(b, e.category);
+          const tags = e.tags.split(",").map((t) => t.trim()).filter(Boolean);
+          return (
+            <div class="entry-row">
+              <div class="info">
+                <div class="t">{e.title}</div>
+                {e.creator ? <div class="sub">{e.creator}</div> : null}
+                {e.source ? <div class="sub" style="color:var(--accent);">{e.source}</div> : null}
+                {cat || tags.length || e.detail1 || e.detail2 ? (
+                  <div class="chips">
+                    {tags.map((t) => <span class="chip chip-tag">{t}</span>)}
+                    {cat ? <span class="chip chip-cat" style={`--c:${cat.color}`}><span class="dot"></span>{cat.label}</span> : null}
+                    {e.detail1 ? <span class="chip chip-d1">{e.detail1}</span> : null}
+                    {e.detail2 ? <span class="chip chip-d2">{e.detail2}</span> : null}
+                  </div>
+                ) : null}
+              </div>
+              {!poll.is_open ? (
+                <form method="post" action={`/admin/polls/${poll.id}/entries/${e.id}/delete`} data-confirm={`Remove "${e.title}"?`}>
+                  <Csrf c={c} /><button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                </form>
+              ) : null}
+            </div>
+          );
+        }) : <p class="muted small">Nothing added yet.</p>}
+      </div>
+
+      <div class="card">
+        <div class="section-label">Edit poll details</div>
+        <form method="post" action={`/admin/polls/${poll.id}/rename`}>
+          <Csrf c={c} />
+          <div class="form-group" style="margin-bottom:0.6rem;"><label for="r-name">Poll name</label><input type="text" id="r-name" name="name" value={poll.name} required maxlength={200} /></div>
+          <div class="form-group" style="margin-bottom:0.6rem;"><label for="r-desc">Description</label><textarea id="r-desc" name="description" maxlength={2000}>{poll.description}</textarea></div>
+          <div class="form-group" style="margin-bottom:0.75rem;">
+            <label for="r-top">Picks per voter</label>
+            <input type="number" id="r-top" name="top_n" value={String(poll.top_n)} min="1" max="20" style="max-width:100px;" />
+            <span class="muted" style="font-size:0.8rem;">Voters pick their top {s(poll.top_n, W.entry, W.entries)}. Change this before opening the poll.</span>
+          </div>
+          <button type="submit" class="btn btn-ghost btn-sm">Save changes</button>
+        </form>
+      </div>
+
+      <div class="card danger-zone">
+        <div class="section-label">Danger zone</div>
+        <p class="muted" style="font-size:0.85rem; margin-bottom:1rem;">These can't be undone. To remove a few bad ballots, use Void in the ballot list instead.</p>
+        <div class="action-grid">
+          <form method="post" action={`/admin/polls/${poll.id}/ballots/clear`} data-confirm={`Delete ALL ${d.counted + d.voided} ballot(s)? Their slips will work again, so people can re-vote.`}>
+            <Csrf c={c} /><button class="btn btn-danger btn-sm">Clear all ballots</button>
+          </form>
+          <form method="post" action={`/admin/polls/${poll.id}/entries/clear`} data-confirm={`Remove ALL ${W.entries} from this poll?`}>
+            <Csrf c={c} /><button class="btn btn-danger btn-sm">Clear all {W.entries}</button>
+          </form>
+          <form method="post" action={`/admin/polls/${poll.id}/delete`} data-confirm={`Permanently delete this poll, with all its ${W.entries} and ballots?`}>
+            <Csrf c={c} /><button class="btn btn-danger btn-sm">Delete entire poll</button>
+          </form>
+        </div>
+      </div>
+    </>
+  ), { live: !!poll.is_open });
+}
+
+// ── Code books ───────────────────────────────────────────────────────────────
+export function AdminBooks(c: C, books: BookSummary[]) {
+  return adminPage(c, "Code books", (
+    <>
+      <Nav c={c} crumbs={[["/admin", "← All polls"], ["", "Code books"]]} />
+      <div class="card">
+        <div class="section-label">New code book</div>
+        <p class="muted" style="font-size:0.85rem; margin-bottom:1rem; line-height:1.55;">
+          A code book is a stack of slips for one audience. Any number of polls can use the same book, and each slip votes once in each of them.
+          You can make and print a book before anything is added to vote on.
+        </p>
+        <form method="post" action="/admin/books/create">
+          <Csrf c={c} />
+          <div class="form-row">
+            <div class="form-group" style="flex:2;"><label for="book-name">Name *</label><input type="text" name="name" id="book-name" placeholder="e.g. Fall showcase audience" required maxlength={200} /></div>
+            <div class="form-group" style="max-width:130px;"><label for="book-count">Codes</label><input type="number" name="count" id="book-count" value="40" min="0" max="1000" /></div>
+          </div>
+          <button class="btn btn-primary">Create code book</button>
+        </form>
+      </div>
+      <div class="card">
+        <div class="section-label">All code books ({books.length})</div>
+        {books.length ? books.map((bk) => (
+          <a href={`/admin/books/${bk.id}`} class="poll-card">
+            <div class="info"><div class="name">{bk.name}</div><div class="meta">{bk.codes} codes · {bk.printed} printed · used by {s(bk.polls, "poll")}</div></div>
+            <span class="muted">›</span>
+          </a>
+        )) : <p class="muted small">No code books yet.</p>}
+      </div>
+    </>
+  ));
+}
+
+export function AdminBook(c: C, book: Book, d: { total: number; printed: number; unprinted: number; polls: (Poll & { used: number })[]; urlWarning: string | null }) {
+  return adminPage(c, book.name, (
+    <>
+      <Nav c={c} crumbs={[["/admin/books", "← Code books"], ["", book.name]]} />
+      <div class="card">
+        <div class="section-label">Codes</div>
+        <div class="stat-row">
+          <div><div class="n">{d.total}</div><div class="l">Codes</div></div>
+          <div><div class="n">{d.printed}</div><div class="l">Printed</div></div>
+          <div><div class="n">{d.unprinted}</div><div class="l">Not printed</div></div>
+        </div>
+        {d.urlWarning ? <div class="warn-box">{d.urlWarning}</div> : null}
+        <div class="action-grid">
+          <form method="post" action={`/admin/books/${book.id}/generate`} class="inline-form">
+            <Csrf c={c} />
+            <input type="number" name="count" value={d.total === 0 ? "40" : "10"} min="1" max="1000" aria-label="How many codes" />
+            <button class="btn btn-secondary btn-sm">Generate codes</button>
+          </form>
+          {d.unprinted ? <a href={`/admin/books/${book.id}/print`} target="_blank" class="btn btn-ghost btn-sm">Print {s(d.unprinted, "new slip")} ↗</a> : null}
+          {d.total ? (
+            <>
+              <a href={`/admin/books/${book.id}/print?all=1`} target="_blank" class="btn btn-ghost btn-sm"
+                data-confirm="Reprint every code in this book, including slips already handed out? Only do this if the first printout was lost.">Reprint all</a>
+              <form method="post" action={`/admin/books/${book.id}/unused/delete`} data-confirm="Delete every code that has never voted in any poll? Slips already handed out will stop working.">
+                <Csrf c={c} /><button class="btn btn-ghost btn-sm">Delete never-used codes</button>
+              </form>
+            </>
+          ) : null}
+        </div>
+        <p class="muted" style="font-size:0.8rem; margin-top:0.85rem; line-height:1.5;">The QR on each slip opens whichever poll using this book is open at that moment, so one slip works for day 1 and day 2.</p>
+      </div>
+      <div class="card">
+        <div class="section-label">Polls using this book</div>
+        {d.polls.length ? d.polls.map((p) => (
+          <a href={`/admin/polls/${p.id}`} class="poll-card"><span class="info name">{p.name}</span><span class="muted small">{p.used} voted{p.is_open ? " · open" : ""}</span></a>
+        )) : <p class="muted small">No poll uses this book yet. Pick it on a poll's page under Voting mode.</p>}
+      </div>
+      <div class="card">
+        <div class="section-label">Rename</div>
+        <form method="post" action={`/admin/books/${book.id}/rename`} class="inline-form">
+          <Csrf c={c} /><input type="text" name="name" value={book.name} required maxlength={200} style="flex:1; min-width:200px; width:auto;" aria-label="Code book name" />
+          <button class="btn btn-ghost btn-sm">Save</button>
+        </form>
+      </div>
+    </>
+  ));
+}
+
+export function PrintSlips(c: C, book: Book, codes: Code[], d: { reprint: boolean; slipUrl: string; shortUrl: string; urlWarning: string | null }) {
+  const b = c.get("brand");
+  const css = `* { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #fff; color: #111; padding: 16px; }
+  .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; font-size: 14px; }
+  .toolbar button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 6px; border: 0; background: #111; color: #fff; cursor: pointer; }
+  .sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .slip { border: 1px dashed #999; padding: 12px 14px; display: flex; gap: 12px; align-items: center; break-inside: avoid; page-break-inside: avoid; min-height: 120px; }
+  .qr { width: 84px; height: 84px; flex-shrink: 0; }
+  .qr svg { width: 84px; height: 84px; display: block; }
+  .org { display: flex; align-items: center; gap: 5px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #555; margin-bottom: 3px; }
+  .org svg { width: 14px; height: 14px; }
+  .poll { font-size: 11px; font-weight: 700; line-height: 1.25; margin-bottom: 4px; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 800; letter-spacing: 0.12em; }
+  .how { font-size: 10px; color: #444; line-height: 1.35; margin-top: 4px; }
+  .how .url { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: #111; font-size: 11px; overflow-wrap: anywhere; }
+  .empty { font-size: 15px; padding: 24px 0; }
+  @media print { body { padding: 0; } .toolbar { display: none; } .sheet { grid-template-columns: repeat(3, 1fr); } }`;
+  // Slips print on white paper, so a light-on-dark logo would vanish: show it on a dark chip.
+  const logoChip = b.config.scheme === "dark" ? `<span style="background:${b.config.colors.bg};border-radius:3px;padding:1px;display:inline-flex">${b.logo}</span>` : b.logo;
+  return c.html("<!DOCTYPE html>" + String(
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Ballot slips · {book.name}</title>
+        <style>{raw(css)}</style>
+      </head>
+      <body>
+        <div class="toolbar">
+          <button onclick="window.print()">Print {codes.length} slips</button>
+          <span>{book.name} · {d.reprint ? "reprint of every code in the book" : "new slips only"} · one per person · each code votes once per poll</span>
+          {d.urlWarning ? <span style="color:#b00020; font-weight:700; flex-basis:100%;">{d.urlWarning}</span> : null}
+        </div>
+        {codes.length ? (
+          <div class="sheet">
+            {codes.map((x) => (
+              <div class="slip">
+                <div class="qr" data-url={`${d.slipUrl}/${x.code}`} aria-label={`QR code for ballot code ${x.code}`}></div>
+                <div>
+                  <div class="org">{raw(logoChip)}{b.config.name}</div>
+                  <div class="poll">{book.name}</div>
+                  <div class="code">{x.code.slice(0, 3)}&#8202;{x.code.slice(3)}</div>
+                  <div class="how">Scan, or go to<br /><span class="url">{d.shortUrl}</span><br />and type this code. Keep this slip.</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <p class="empty">No new slips to print. Generate more codes on the code book page, or use "Reprint all" there.</p>}
+        <script src="/vendor/qrcode.js"></script>
+        <script src="/qr.js"></script>
+        {raw(`<script>document.querySelectorAll('.qr').forEach(el => drawQr(el, el.dataset.url));</script>`)}
+      </body>
+    </html>
+  ));
+}
+
+// ── Voting screen (projector) ────────────────────────────────────────────────
+const SCREEN_CSS = `
+  body.show .container { padding: 4vh 5vw; max-width: none; min-height: 90vh; display: flex; flex-direction: column; justify-content: center; }
+  .stale-msg { display: none; color: var(--error); font-weight: 800; font-size: clamp(1.1rem, 2.1vw, 2.2rem); margin-top: 2vh; }
+  body.stale .stale-msg { display: block; }
+  body.stale [data-live="state"] { display: none; }
+  .offline { display: none !important; color: var(--error); }
+  body.stale .offline { display: flex !important; }
+  .fs-btn { position: fixed; top: 1rem; right: 1rem; opacity: 0.5; }
+  .fs-btn:hover { opacity: 1; }
+  :fullscreen .fs-btn, body.fs .fs-btn { display: none; }
+  body.stale #qr { visibility: hidden; }
+  body.stale .qr-box { opacity: 0.12; }
+  .screen { display: grid; grid-template-columns: auto 1fr; gap: 5vw; align-items: center; max-width: 1600px; width: 100%; margin: 0 auto; }
+  .screen-brand { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 2vh; font-family: var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-size: clamp(.8rem, 1.2vw, 1.2rem); }
+  .screen-brand svg { width: clamp(28px, 3vw, 48px); height: clamp(28px, 3vw, 48px); }
+  .qr-frame { position: relative; }
+  .qr-frame::before, .qr-frame::after { content: ""; position: absolute; width: clamp(18px, 2vw, 34px); height: clamp(18px, 2vw, 34px); border: 3px solid var(--control); pointer-events: none; }
+  .qr-frame::before { top: -14px; left: -14px; border-right: 0; border-bottom: 0; }
+  .qr-frame::after { bottom: -14px; right: -14px; border-left: 0; border-top: 0; }
+  .qr-box { background: #fff; padding: clamp(12px, 1.6vw, 28px); border-radius: min(18px, calc(var(--radius) + 6px)); line-height: 0; transition: opacity 0.4s ease; }
+  #qr svg { width: min(38vw, 62vh); height: min(38vw, 62vh); display: block; shape-rendering: crispEdges; }
+  .live-eyebrow { font-family: var(--mono); font-size: clamp(1rem, 1.8vw, 1.9rem); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; display: flex; align-items: center; gap: 0.6em; }
+  .live-eyebrow .rec-dot { width: 0.6em; height: 0.6em; }
+  .live-eyebrow.open { color: var(--success); }
+  .live-eyebrow.wait { color: var(--muted); }
+  .live-eyebrow.closed { color: var(--error); }
+  .poll-name { font-size: clamp(2.8rem, 6.4vw, 7.5rem); line-height: 0.98; margin: 1.6vh 0 3.5vh; overflow-wrap: anywhere; }
+  .how { font-size: clamp(1.1rem, 2.1vw, 2.2rem); line-height: 1.4; }
+  .url { font-size: clamp(1.1rem, 2.1vw, 2.2rem); font-weight: 800; color: var(--accent); word-break: break-all; margin-top: 1.2vh; }
+  .pin-wrap { margin-top: 4vh; }
+  .pin-label { font-family: var(--mono); font-size: clamp(0.9rem, 1.5vw, 1.6rem); color: var(--muted); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .pin { font-family: var(--display); font-size: clamp(4rem, 11vw, 12rem); font-weight: 900; letter-spacing: 0.08em; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
+  .note { font-size: clamp(0.8rem, 1vw, 1rem); color: var(--muted); margin-top: 4vh; }
+  body.closed-now .qr-box { opacity: 0.12; } body.closed-now #qr { visibility: hidden; } body.closed-now .how, body.closed-now .url { opacity: 0.35; }
+  @media (max-aspect-ratio: 1/1) {
+    .screen { grid-template-columns: 1fr; text-align: center; justify-items: center; }
+    .live-eyebrow, .screen-brand { justify-content: center; }
+    #qr svg { width: min(70vw, 45vh); height: min(70vw, 45vh); }
+  }`;
+
+const SCREEN_JS = `
+  let shownUrl = null;
+  function drawLive() {
+    const url = document.querySelector('[data-live="qr"]').dataset.url;
+    const closed = document.querySelector('[data-live="state"]').dataset.closed === '1';
+    document.body.classList.toggle('closed-now', closed);
+    if (url === shownUrl || !window.drawQr) return;
+    drawQr(document.getElementById('qr'), url);
+    shownUrl = url;
+  }
+  drawLive();
+  // Full screen hides the address bar, so nobody photographs this page's link.
+  document.getElementById('fs-btn').addEventListener('click', () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen());
+  document.addEventListener('fullscreenchange', () => document.body.classList.toggle('fs', !!document.fullscreenElement));
+  // Pick up the poll opening or closing, a new PIN or a new QR. If updates stop
+  // (network down, link expired) while voting is open, say so instead of leaving
+  // a QR up that stops working after a minute.
+  let lastGood = Date.now();
+  setInterval(async () => {
+    try {
+      const r = await fetch(location.pathname, { cache: 'no-store' });
+      if (r.ok && !r.redirected) {
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        if (doc.querySelector('[data-live="qr"]')) {
+          document.querySelectorAll('[data-live]').forEach(el => {
+            const fresh = doc.querySelector('[data-live="' + el.dataset.live + '"]');
+            if (fresh && fresh.outerHTML !== el.outerHTML) el.replaceWith(fresh);
+          });
+          drawLive();
+          lastGood = Date.now();
+        }
+      }
+    } catch (e) {}
+    const open = document.querySelector('[data-live="state"]').dataset.open === '1';
+    document.body.classList.toggle('stale', open && Date.now() - lastGood > 25000);
+  }, 5000);`;
+
+export function VotingScreen(c: C, poll: Poll, d: { pollUrl: string; shortUrl: string; urlWarning: string | null; scanStep: number }) {
+  const brand = c.get("brand");
+  const b = brand.config;
+  return page(c, {
+    title: `Vote · ${poll.name}`, bodyClass: "compact show", chrome: false,
+    head: <style>{raw(SCREEN_CSS)}</style>,
+    scripts: <><script src="/vendor/qrcode.js"></script><script src="/qr.js"></script><script>{raw(SCREEN_JS)}</script></>,
+  }, (
+    <>
+      <button class="btn btn-ghost btn-sm fs-btn" type="button" id="fs-btn">Full screen (F11)</button>
+      <div class="screen">
+        <div class="qr-frame"><div class="qr-box"><div id="qr" aria-label={`QR code for ${d.shortUrl}`}></div></div></div>
+        <div>
+          <div class="screen-brand">{raw(brand.logo)}<span>{b.name}</span></div>
+          <div data-live="state" data-open={poll.is_open ? "1" : "0"} data-closed={!poll.is_open && poll.closed_at ? "1" : "0"}>
+            {poll.is_open ? <div class="live-eyebrow open"><span class="rec-dot" aria-hidden="true"></span>{b.copy.openKicker}</div>
+              : poll.closed_at ? <div class="live-eyebrow closed">Voting is closed</div>
+              : <div class="live-eyebrow wait">Voting opens soon</div>}
+          </div>
+          <div class="live-eyebrow offline">Screen offline</div>
+          <h1 class="poll-name">{poll.name}</h1>
+          <div data-live="qr" data-url={d.pollUrl} hidden></div>
+          <div class="how">
+            {poll.require_scan && poll.require_code ? <>Scan your ballot slip, then scan this code.<br />It changes every few seconds. A photo or a copied link stops working within a minute.</>
+              : poll.require_scan ? <>Point your phone camera at this code to vote.<br />It changes every few seconds. A photo or a copied link stops working within a minute.</>
+              : poll.require_code ? <>Scan the QR on your ballot slip.<br />Or scan this one and type the code from your slip.</>
+              : "Scan with your phone camera to vote."}
+          </div>
+          {!poll.require_scan ? <div class="url">{d.shortUrl}</div> : null}
+          <div data-live="pin">
+            {poll.require_pin ? (
+              <div class="pin-wrap">
+                <div class="pin-label">Room PIN</div>
+                {poll.is_open && poll.room_pin ? <div class="pin" aria-label={`Room PIN ${poll.room_pin}`}>{poll.room_pin}</div> : <div class="pin" style="color:var(--muted);">····</div>}
+              </div>
+            ) : null}
+          </div>
+          <div class="stale-msg" role="alert">This screen lost its connection. Reload the page (press F5).</div>
+          {d.urlWarning ? <div class="note">{d.urlWarning}</div> : null}
+        </div>
+      </div>
+    </>
+  ));
+}

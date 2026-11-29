@@ -1,0 +1,42 @@
+{
+  "name": "open-rcv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "White-label ranked-choice voting for screenings, showcases and festivals. Runs free on Cloudflare Workers + D1.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "test": "vitest run",
+    "bench": "node scripts/bench.mjs",
+    "check": "wrangler types && tsc --noEmit",
+    "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
+    "deploy": "npm run db:migrations:apply && wrangler deploy"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_PASSWORD": {
+        "description": "The password for **/admin**. At least 10 characters. Pick something long; you type it once per laptop."
+      },
+      "SECRET_KEY": {
+        "description": "Optional. Signs cookies. Leave blank and the app makes one on first run. To set it yourself: `openssl rand -hex 32`."
+      }
+    }
+  },
+  "dependencies": {
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.1",
+    "qrcode-generator": "^2.0.4",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.169.1"
+  },
+  "allowScripts": {
+    "workerd@1.20260815.1": true,
+    "workerd@1.20261127.1": true,
+    "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true
+  }
+}

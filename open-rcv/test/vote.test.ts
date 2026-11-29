@@ -1,0 +1,103 @@
+import { describe, it, expect } from "vitest";
+import { Browser, makePoll, addEntries, makeBook, ballots, DB } from "./helpers";
+
+describe("open voting", () => {
+  it("a voter ranks and gets a receipt; a second ballot from the same browser is refused", async () => {
+    const pid = await makePoll();
+    const [a, b] = await addEntries(pid, ["Alpha", "Beta", "Gamma"]);
+    const v = new Browser();
+    const page = await v.get(`/poll/${pid}`);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('id="ballot-data"');
+    const r = await v.post(`/poll/${pid}/vote`, { ranking: JSON.stringify([b, a]) }, `/poll/${pid}`);
+    expect(r.status).toBe(302);
+    expect(r.location).toBe(`/poll/${pid}/thanks`);
+    const thanks = await v.get(`/poll/${pid}/thanks`);
+    expect(thanks.text).toContain("Your ballot is in");
+    expect(thanks.text.indexOf("Beta")).toBeLessThan(thanks.text.indexOf("Alpha"));
+    const again = await v.post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}/thanks`);
+    expect(again.status).toBe(302);
+    expect((await ballots(pid)).length).toBe(1);
+  });
+
+  it("refuses a bad ranking", async () => {
+    const pid = await makePoll();
+    const [a] = await addEntries(pid, ["A", "B"]);
+    const v = new Browser();
+    for (const bad of ["[]", JSON.stringify([a, a]), "[999999]", '"x"', "{", JSON.stringify([a, 1.5])]) {
+      const r = await v.post(`/poll/${pid}/vote`, { ranking: bad }, `/poll/${pid}`);
+      expect(r.status).toBe(302);
+    }
+    expect((await ballots(pid)).length).toBe(0);
+  });
+
+  it("rejects a POST without the CSRF token", async () => {
+    const pid = await makePoll();
+    const [a] = await addEntries(pid, ["A"]);
+    const v = new Browser();
+    await v.get(`/poll/${pid}`);
+    const r = await v.post(`/poll/${pid}/vote`, { csrf_token: "wrong", ranking: JSON.stringify([a]) });
+    expect(r.status).toBe(400);
+    expect((await ballots(pid)).length).toBe(0);
+  });
+});
+
+describe("guarded voting (ballot codes)", () => {
+  it("a code votes once; the second use is refused", async () => {
+    const book = await makeBook(["ABC234"]);
+    const pid = await makePoll({ require_code: 1, book_id: book });
+    const [a] = await addEntries(pid, ["A", "B"]);
+    const v1 = new Browser();
+    const p = await v1.get(`/poll/${pid}?code=abc-234`);
+    expect(p.text).toContain('id="ballot-data"');
+    const r1 = await v1.post(`/poll/${pid}/vote`, { code: "ABC234", ranking: JSON.stringify([a]) }, `/poll/${pid}?code=ABC234`);
+    expect(r1.location).toBe(`/poll/${pid}/thanks`);
+    const v2 = new Browser("10.0.0.2");
+    const p2 = await v2.get(`/poll/${pid}?code=ABC234`);
+    expect(p2.text).toContain("already used to vote in this poll");
+    const r2 = await v2.post(`/poll/${pid}/vote`, { code: "ABC234", ranking: JSON.stringify([a]) }, `/poll/${pid}`);
+    expect(r2.location).toBe(`/poll/${pid}`);
+    expect((await ballots(pid)).length).toBe(1);
+  });
+
+  it("planted race: ten simultaneous submits with one code count exactly once", async () => {
+    const book = await makeBook(["RACE22"]);
+    const pid = await makePoll({ require_code: 1, book_id: book });
+    const [a] = await addEntries(pid, ["A", "B"]);
+    const phones = Array.from({ length: 10 }, (_, i) => new Browser(`10.1.0.${i}`));
+    const tokens = await Promise.all(phones.map((p) => p.csrf(`/poll/${pid}?code=RACE22`)));
+    const results = await Promise.all(phones.map((p, i) =>
+      p.post(`/poll/${pid}/vote`, { csrf_token: tokens[i], code: "RACE22", ranking: JSON.stringify([a]) })));
+    const counted = await ballots(pid);
+    expect(counted.length).toBe(1);
+    expect(results.filter((r) => r.location === `/poll/${pid}/thanks`).length).toBe(1);
+    const use = await DB.prepare("SELECT used_at FROM code_use WHERE poll_id = ?").bind(pid).first<any>();
+    expect(use.used_at).not.toBeNull();
+  });
+
+  it("a made-up code is refused and counted as a wrong guess", async () => {
+    const book = await makeBook(["GOOD22"]);
+    const pid = await makePoll({ require_code: 1, book_id: book });
+    await addEntries(pid, ["A"]);
+    const v = new Browser("10.2.0.1");
+    const p = await v.get(`/poll/${pid}?code=NOPE99`);
+    expect(p.text).toContain("valid for this poll");
+    const row = await DB.prepare("SELECT wrong_codes FROM poll WHERE id = ?").bind(pid).first<any>();
+    expect(row.wrong_codes).toBe(1);
+  });
+
+  it("after ten wrong codes this phone is locked out, but a right code still works from another phone", async () => {
+    const book = await makeBook(["RIGHT2"]);
+    const pid = await makePoll({ require_code: 1, book_id: book });
+    const [a] = await addEntries(pid, ["A"]);
+    const bad = new Browser("10.3.0.1");
+    for (let i = 0; i < 10; i++) await bad.get(`/poll/${pid}?code=WRONG${i}`);
+    const p = await bad.get(`/poll/${pid}?code=WRONGX`);
+    expect(p.text).toContain("Too many wrong codes from this phone");
+    const good = new Browser("10.3.0.1"); // same WiFi
+    const ok = await good.get(`/poll/${pid}?code=RIGHT2`);
+    expect(ok.text).toContain('id="ballot-data"');
+    const r = await good.post(`/poll/${pid}/vote`, { code: "RIGHT2", ranking: JSON.stringify([a]) }, `/poll/${pid}?code=RIGHT2`);
+    expect(r.location).toBe(`/poll/${pid}/thanks`);
+  });
+});

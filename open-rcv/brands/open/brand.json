@@ -1,0 +1,56 @@
+{
+  "$comment": "Everything that makes this deployment look like yours. Copy this folder, edit, then set BRAND in wrangler.jsonc. See README: Make it yours.",
+  "name": "OpenRCV",
+  "org": "Ranked choice voting",
+  "orgUrl": "https://github.com/",
+  "orgLinkLabel": "Free and open source",
+  "tagline": "Ranked Choice Voting",
+  "scheme": "light",
+  "colors": {
+    "bg": "#F4F1EA",
+    "surface": "#FFFFFF",
+    "surface2": "#ECE8DF",
+    "border": "#D8D2C4",
+    "text": "#141414",
+    "muted": "#5B5A55",
+    "control": "#8A877E",
+    "accent": "#D7261E",
+    "accentHi": "#B81E17",
+    "onAccent": "#FFFFFF",
+    "accent2": "#1F3A93",
+    "accent2Hi": "#2C4DB8",
+    "success": "#1E7B45",
+    "error": "#B42318",
+    "rec": "#D7261E"
+  },
+  "fonts": {
+    "css": "",
+    "display": "\"Helvetica Neue\", Helvetica, Arial, system-ui, sans-serif",
+    "body": "\"Helvetica Neue\", Helvetica, Arial, system-ui, sans-serif",
+    "mono": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
+  },
+  "display": { "uppercase": false, "weight": 800, "tracking": "-0.03em" },
+  "radius": "0px",
+  "grain": false,
+  "words": {
+    "entry": "entry",
+    "entries": "entries",
+    "Entry": "Entry",
+    "Entries": "Entries",
+    "voter": "voter",
+    "voters": "voters",
+    "organizer": "organizer",
+    "creator": "By",
+    "category": "Category",
+    "tags": "Tags",
+    "detail1": "Note",
+    "detail2": "Round"
+  },
+  "copy": {
+    "openKicker": "Voting is open",
+    "thanksKicker": "Counted",
+    "thanksTitle": "Your ballot is in",
+    "footer": "OpenRCV · free ranked choice voting"
+  },
+  "categories": {}
+}

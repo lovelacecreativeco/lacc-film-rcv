@@ -1,0 +1,74 @@
+/* Ballot wizard. Colors and fonts come from the brand tokens. */
+.poll-title { font-family: var(--display); font-weight: var(--display-weight); text-transform: var(--display-case); letter-spacing: var(--display-tracking); font-size: clamp(2.1rem, 9vw, 3rem); line-height: 1; margin-bottom: 0.5rem; color: var(--text); overflow-wrap: anywhere; }
+.poll-desc  { color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
+.ballot-kicker { margin-bottom: 0.6rem; display: flex; align-items: center; gap: 0.5rem; }
+
+.step-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+.step-pip-row { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.step-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--border); transition: background 0.2s; }
+.step-pip.done   { background: var(--accent2); }
+.step-pip.active { background: var(--accent); width: 20px; border-radius: 4px; }
+.step-label { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.76rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+
+.step-prompt { margin-bottom: 1.25rem; }
+.step-prompt .pick-num { font-family: var(--display); font-weight: 900; font-size: 2.6rem; color: var(--accent); line-height: 1; margin-bottom: 0.2rem; text-transform: var(--display-case); letter-spacing: var(--display-tracking); }
+.step-prompt .pick-label { font-family: var(--body); text-transform: none; letter-spacing: normal; font-size: 1.05rem; font-weight: 800; color: var(--text); line-height: 1.3; }
+.step-prompt .pick-sub { font-size: 0.82rem; color: var(--muted); margin-top: 0.2rem; }
+.step-heading:focus { outline: none; }
+
+.entry-option {
+  display: flex; align-items: flex-start; gap: 0.85rem; min-height: 3.4rem;
+  padding: 0.9rem 1rem; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  cursor: pointer; margin-bottom: 0.5rem; transition: border-color 0.12s, background 0.12s;
+  -webkit-tap-highlight-color: transparent; user-select: none;
+}
+@media (hover: hover) { .entry-option:hover { border-color: var(--accent2); background: var(--surface2); } }
+.entry-option:active { background: var(--surface2); }
+.entry-option.chosen { border-color: var(--accent); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, transparent), var(--bg) 65%); }
+.entry-option .pick-icon {
+  width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 2px solid var(--border); flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; margin-top: 0.05rem; background: transparent;
+  transition: border-color 0.12s, background 0.12s;
+}
+@media (hover: hover) { .entry-option:hover .pick-icon { border-color: var(--accent2); } }
+.entry-option:active .pick-icon, .entry-option.chosen .pick-icon { background: var(--accent); border-color: var(--accent); }
+.entry-option .entry-body { flex: 1; min-width: 0; }
+.entry-option .entry-title { font-weight: 700; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.entry-option .entry-creator { font-size: 0.8rem; color: var(--muted); margin-top: 0.1rem; }
+.entry-meta { font-size: 0.76rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.45; }
+.entry-meta .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.3rem; }
+
+.picks-so-far { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.25rem; }
+.pick-tag { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.7rem 0.25rem 0.3rem; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); font-size: 0.75rem; font-weight: 600; color: var(--muted); max-width: 200px; }
+.pick-tag .tag-num { width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--accent2); color: #fff; font-family: var(--display); font-size: 0.95rem; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pick-tag.first-tag .tag-num { background: var(--accent); color: var(--on-accent); }
+.pick-tag .tag-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.step-actions { display: flex; gap: 0.65rem; align-items: center; margin-top: 0.75rem; flex-wrap: wrap; }
+.btn-step { min-height: 44px; padding: 0 1.1rem; border-radius: var(--pill); font: inherit; font-size: 0.88rem; font-weight: 800; background: transparent; color: var(--text); border: 1px solid var(--border); cursor: pointer; }
+.btn-step.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+.review-list { list-style: none; margin-bottom: 1.25rem; }
+.review-item { border-bottom: 1px solid var(--border); }
+.review-item:last-child { border-bottom: none; }
+.review-row { display: flex; align-items: center; gap: 0.85rem; width: 100%; min-height: 56px; padding: 0.6rem 0; background: none; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.review-num { width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent2); color: #fff; font-family: var(--display); font-weight: 800; font-size: 1.15rem; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.review-item:first-child .review-num { background: var(--accent); color: var(--on-accent); }
+.review-title { font-weight: 700; font-size: 0.95rem; }
+.review-creator { font-size: 0.78rem; color: var(--muted); }
+.review-edit { margin-left: auto; font-size: 0.8rem; color: var(--accent2-hi); padding: 0.5rem 0.6rem; }
+.review-actions { display: flex; gap: 0.65rem; flex-wrap: wrap; }
+.review-actions .btn { min-height: 44px; }
+
+.big-input { font-size: 1.6rem !important; font-weight: 800; letter-spacing: 0.18em; text-align: center; text-transform: uppercase; margin-bottom: 0.85rem; }
+.big-input.pin { letter-spacing: 0.3em; }
+.big-input::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: 0; color: var(--muted); opacity: 0.7; }
+.voted-banner { text-align: center; padding: 2.5rem 1.5rem; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+@media (max-height: 500px) and (orientation: landscape) {
+  body > header.site { display: none; }
+  .poll-title { font-size: 1.3rem !important; margin-bottom: 0.4rem !important; }
+  .step-prompt .pick-num { font-size: 1.3rem !important; }
+  .step-prompt .pick-sub { display: none; }
+  .step-prompt { margin-bottom: 0.5rem !important; }
+}
