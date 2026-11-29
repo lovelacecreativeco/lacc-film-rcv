@@ -581,8 +581,8 @@ def test_mode_switch_sets_mode_and_is_locked_while_open():
 def test_voting_screen_shows_poll_qr_and_pin():
     c = admin_client()
     pid, ids, _ = make_poll(require_code=False, codes=0, require_pin=True)
-    html = c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
-    assert f'/poll/{pid}"' in html and "4321" in html and "One ballot per phone" in html
+    html = c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
+    assert f'/poll/{pid}"' in html and "4321" in html and "One ballot per phone" not in html
     assert c.get(f"/admin/polls/{pid}/pin/show").headers["Location"].endswith(f"/admin/polls/{pid}/show")
     # students can't see the PIN screen
     assert app.test_client().get(f"/admin/polls/{pid}/show").status_code == 302
@@ -647,11 +647,11 @@ def test_pin_toggle_locked_while_open():
 def test_voting_screen_says_closed_after_close():
     c = admin_client()
     pid, ids, codes = make_poll(require_code=False, codes=0, open_=False)
-    assert "Voting opens soon" in c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
+    assert "Voting opens soon" in c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
     tok = csrf_from(c, f"/admin/polls/{pid}")
     c.post(f"/admin/polls/{pid}/open", data={"csrf_token": tok})
     c.post(f"/admin/polls/{pid}/close", data={"csrf_token": tok})
-    assert "Voting is closed" in c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
+    assert "Voting is closed" in c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
 
 
 def test_reimport_updates_places_after_voids():
@@ -786,8 +786,8 @@ def test_slip_then_screen_keeps_the_code():
 def test_voting_screen_shows_rotating_link_and_room_setting():
     c = admin_client()
     pid, ids, _ = scan_poll()
-    html = c.get(f"/admin/polls/{pid}/show").get_data(as_text=True)
-    assert f"/in/{pid}/" in html and "photo or a shared link" in html
+    html = c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
+    assert f"/in/{pid}/" in html and "stops working within a minute" in html
     with app.app_context():
         db.session.get(Poll, pid).is_open = False; db.session.commit()
     tok = csrf_from(c, f"/admin/polls/{pid}")
@@ -795,3 +795,56 @@ def test_voting_screen_shows_rotating_link_and_room_setting():
     with app.app_context():
         p = db.session.get(Poll, pid)
         assert p.require_pin and not p.require_scan
+
+
+def test_screen_keeps_working_after_admin_logout():
+    # Round 5 F1: the projector has its own signed link
+    c = admin_client()
+    pid, ids, _ = scan_poll()
+    screen = c.get(f"/admin/polls/{pid}/show").headers["Location"]
+    assert "/screen/" in screen
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post("/admin/logout", data={"csrf_token": tok})
+    html = c.get(screen).get_data(as_text=True)
+    assert f"/in/{pid}/" in html and "lost its connection" in html
+    assert app.test_client().get("/screen/forged-token").status_code == 404
+
+
+def test_door_code_lets_a_student_in_without_scanning():
+    # Round 5 F2
+    pid, ids, _ = scan_poll()
+    with app.app_context():
+        code = rcv.door_code(db.session.get(Poll, pid))
+    phone = app.test_client()
+    assert "the code" in phone.get(f"/poll/{pid}?door=ZZZZZZ").get_data(as_text=True)
+    r = phone.get(f"/poll/{pid}?door={code}")
+    assert r.headers["Location"].endswith(f"/poll/{pid}")       # door code not left in the address bar
+    assert 'id="ballot-form"' in phone.get(f"/poll/{pid}").get_data(as_text=True)
+    assert cast(pid, [ids[0]], client=phone).headers["Location"].endswith("/thanks")
+    c = admin_client()
+    assert code in c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+    assert code not in c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
+
+
+def test_one_scan_sends_one_ballot_in_open_mode():
+    # Round 5 F3: replaying one scanned session cookie from fresh cookie jars
+    pid, ids, _ = scan_poll()
+    phone = app.test_client()
+    phone.get(screen_link(pid))
+    tok = csrf_from(phone, f"/poll/{pid}")
+    saved = phone.get_cookie("session").value
+    landed = 0
+    for _ in range(5):
+        jar = app.test_client()
+        jar.set_cookie("session", saved)
+        r = jar.post(f"/poll/{pid}/vote", data={"ranking": json.dumps([ids[0]]), "csrf_token": tok})
+        landed += r.headers["Location"].endswith("/thanks")
+    assert landed == 1 and counted(pid) == 1
+
+
+def test_wifi_wide_lockout_says_wifi_not_phone():
+    pid, ids, codes = make_poll()
+    for i in range(1001):
+        app.test_client().get(f"/poll/{pid}?code=ZZ{i:04d}")
+    html = app.test_client().get(f"/poll/{pid}?code=ZZZZZZ").get_data(as_text=True)
+    assert "on this WiFi" in html and "from this phone" not in html

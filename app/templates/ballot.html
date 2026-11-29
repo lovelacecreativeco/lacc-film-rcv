@@ -168,6 +168,14 @@
   /* ── Already voted ── */
   .voted-banner { text-align: center; padding: 2.5rem 1.5rem; }
   .voted-banner .icon { font-size: 3rem; margin-bottom: 0.75rem; }
+  @media (max-height: 500px) and (orientation: landscape) {
+    body header { display: none; }
+    .poll-title { font-size: 1.05rem !important; margin-bottom: 0.4rem !important; }
+    .step-prompt .pick-num { font-size: 1.3rem !important; }
+    .step-prompt .pick-label { font-size: 1rem !important; }
+    .step-prompt .pick-sub { display: none; }
+    .step-prompt { margin-bottom: 0.5rem !important; }
+  }
 </style>
 {% endblock %}
 
@@ -204,6 +212,18 @@
     {% if code %}Your slip's code is saved, so you won't need to type it.{% endif %}
     A link or photo from someone else won't work.
   </p>
+  <details style="margin-top:1.25rem; text-align:left;" {% if door_error %}open{% endif %}>
+    <summary style="cursor:pointer; color:var(--accent2); font-size:0.88rem; text-align:center;">Can't scan?</summary>
+    <p style="color:var(--muted); font-size:0.85rem; line-height:1.55; margin:0.75rem 0;">Ask the organizer. They'll read you a 6-character code.</p>
+    {% if door_error %}<div class="flash error" style="margin-bottom:0.75rem;">{{ door_error }}</div>{% endif %}
+    <form method="GET" action="/poll/{{ poll.id }}" autocomplete="off">
+      {% if code %}<input type="hidden" name="code" value="{{ code }}">{% endif %}
+      <input type="text" name="door" aria-label="Code from the organizer" inputmode="text" autocapitalize="characters"
+        spellcheck="false" maxlength="12" placeholder="ABC123" required
+        style="font-size:1.4rem; font-weight:800; letter-spacing:0.18em; text-align:center; text-transform:uppercase; margin-bottom:0.75rem;">
+      <button type="submit" class="btn btn-secondary" style="width:100%;">Continue</button>
+    </form>
+  </details>
 </div>
 
 {% elif (poll.require_code and not code) or need_pin %}

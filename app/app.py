@@ -192,8 +192,9 @@ class Ballot(db.Model):
     device_id    = db.Column(db.String(64), nullable=True)   # random per-browser id, see device_id()
     voided       = db.Column(db.Boolean, default=False, nullable=False)
     voided_at    = db.Column(db.DateTime, nullable=True)
+    scan_nonce   = db.Column(db.String(32), nullable=True)   # Open + scan: one ballot per scan of the screen
     code         = db.relationship("BallotCode")
-    __table_args__ = (db.UniqueConstraint("poll_id", "voter_token"),)
+    __table_args__ = (db.UniqueConstraint("poll_id", "voter_token"),)   # uq_ballot_scan: see upgrade_schema
 
 
 # ── Schema upgrade ────────────────────────────────────────────────────────────
@@ -210,6 +211,7 @@ _COLUMN_UPGRADES = [
     ("poll",   "room_pin",     "VARCHAR(8)"),
     ("poll",   "require_scan", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("poll",   "room_key",     "VARCHAR(32)"),
+    ("ballot", "scan_nonce",   "VARCHAR(32)"),
     ("film",   "source",       "VARCHAR(300) DEFAULT ''"),
     ("film",   "source_poll_id", "INTEGER"),
     ("film",   "source_film_id", "INTEGER"),
@@ -234,6 +236,8 @@ def upgrade_schema():
             insp = inspect(db.engine)
             if column not in {c["name"] for c in insp.get_columns(table)}:
                 raise
+    with db.engine.begin() as conn:
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_ballot_scan ON ballot (poll_id, scan_nonce)"))
 
 
 # ── Security helpers ──────────────────────────────────────────────────────────
@@ -305,6 +309,12 @@ def device_id():
 
 def code_guessing_blocked():
     return bad_code_session.blocked(session_key()) or bad_code_ip.blocked(client_ip())
+
+
+def too_many_wrong(what="codes"):
+    if bad_code_session.blocked(session_key()):
+        return f"Too many wrong {what} from this phone. Wait a few minutes, or ask the organizer."
+    return f"Too many wrong {what} on this WiFi. Check your slip and try again in a few minutes, or ask the organizer."
 
 
 def note_wrong_code(poll_id):
@@ -417,7 +427,29 @@ def scan_token_valid(poll, token, now=None):
 def scan_ok(poll):
     if not poll.require_scan:
         return True
-    return bool(poll.room_key) and session.get("rooms", {}).get(str(poll.id)) == poll.room_key
+    mark = session.get("rooms", {}).get(str(poll.id))
+    return bool(poll.room_key) and isinstance(mark, list) and mark[0] == poll.room_key
+
+
+def scan_nonce(poll):
+    mark = session.get("rooms", {}).get(str(poll.id))
+    return mark[1] if isinstance(mark, list) and len(mark) > 1 else None
+
+
+def mark_in_room(poll):
+    """A fresh scan (or the organizer's door code): in the room, with a new nonce,
+    so in Open mode each scan sends at most one ballot."""
+    rooms = session.get("rooms", {})
+    rooms[str(poll.id)] = [poll.room_key, secrets.token_hex(8)]
+    session["rooms"] = rooms
+
+
+def door_code(poll):
+    """Organizer-only code for a student whose phone can't scan. New each opening."""
+    if not poll.room_key:
+        return ""
+    digest = hmac.new(app.secret_key.encode(), f"door:{poll.id}:{poll.room_key}".encode(), "sha256").digest()
+    return "".join(CODE_ALPHABET[b % len(CODE_ALPHABET)] for b in digest[:6])
 
 
 def room_ok(poll):
@@ -603,7 +635,7 @@ def ballot(poll_id):
             bc = find_code(poll, code)
             use = code_use(poll_id, bc) if bc else None
             if bc is None and code_guessing_blocked():
-                code_error = "Too many wrong codes from this phone. Wait a few minutes, or ask the organizer."
+                code_error = too_many_wrong()
                 code = ""
             elif bc is None:
                 note_wrong_code(poll_id)
@@ -620,11 +652,23 @@ def ballot(poll_id):
             if pin == poll.room_pin:
                 accept_pin(poll, pin)
             elif code_guessing_blocked():
-                pin_error = "Too many wrong tries from this phone. Wait a few minutes, or ask the organizer."
+                pin_error = too_many_wrong("tries")
             else:
                 note_wrong_code(poll_id)
                 pin_error = "That isn't the room PIN. Check the number on the screen."
 
+    door_error = None
+    door = normalize_code(request.args.get("door"))
+    if poll.require_scan and not scan_ok(poll) and door:
+        if hmac.compare_digest(door, door_code(poll)):
+            mark_in_room(poll)
+            # Drop the door code from the address bar, so a copied link doesn't carry it.
+            return redirect(url_for("ballot", poll_id=poll_id, code=code or None))
+        elif code_guessing_blocked():
+            door_error = too_many_wrong("tries")
+        else:
+            note_wrong_code(poll_id)
+            door_error = "That isn't the code. Ask the organizer to read it again."
     need_scan = not scan_ok(poll)
     if need_scan and code:
         # Came from a slip: keep the code, so scanning the screen lands on the ballot.
@@ -644,7 +688,7 @@ def ballot(poll_id):
         "ballot.html", poll=poll, films=films, top_n=poll.top_n,
         already_voted=voted_here and not poll.require_code,
         voted_here=voted_here, code=code, code_error=code_error,
-        need_pin=not pin_ok(poll), pin_error=pin_error, need_scan=need_scan,
+        need_pin=not pin_ok(poll), pin_error=pin_error, need_scan=need_scan, door_error=door_error,
         scan_error=request.args.get("scan") == "expired",
         shared_meta=shared_meta(films),
     )
@@ -658,9 +702,7 @@ def scan_in(poll_id, token):
         return redirect(url_for("ballot", poll_id=poll_id))
     if not scan_token_valid(poll, token):
         return redirect(url_for("ballot", poll_id=poll_id, scan="expired"))
-    rooms = session.get("rooms", {})
-    rooms[str(poll_id)] = poll.room_key
-    session["rooms"] = rooms
+    mark_in_room(poll)
     code = session.get("pending_codes", {}).get(str(poll_id))
     # Plain link from here on: copying the address bar shares nothing useful.
     return redirect(url_for("ballot", poll_id=poll_id, code=code or None))
@@ -683,7 +725,7 @@ def slip(code):
     if bc is None:
         if code_guessing_blocked():
             return render_template("slip.html", code="", polls=[],
-                                   error="Too many wrong codes from this phone. Wait a few minutes, or ask the organizer.")
+                                   error=too_many_wrong())
         note_wrong_code(0)
         return render_template("slip.html", code="", polls=[],
                                error="That code isn't valid. Check it against your slip.")
@@ -745,7 +787,7 @@ def vote(poll_id):
     device = device_id()
     if poll.require_code:
         if find_code(poll, code) is None and code_guessing_blocked():
-            flash("Too many wrong codes from this phone. Wait a few minutes, or ask the organizer.", "error")
+            flash(too_many_wrong(), "error")
             return redirect(url_for("ballot", poll_id=poll_id))
         # Claim the code and store the ballot in one transaction: the UPDATE
         # only succeeds for an unused code, so two submits can't both win.
@@ -776,9 +818,13 @@ def vote(poll_id):
         db.session.add(Ballot(poll_id=poll_id, voter_token=token, device_id=device,
                               ranking=json.dumps(ranking), code_id=bc.id))
     else:
+        nonce = scan_nonce(poll) if poll.require_scan else None
+        if nonce and Ballot.query.filter_by(poll_id=poll_id, scan_nonce=nonce).first():
+            flash("This scan already sent a ballot. Each scan of the screen counts once.", "error")
+            return redirect(url_for("ballot", poll_id=poll_id))
         token = voter_cookie(poll_id) or str(uuid.uuid4())
         db.session.add(Ballot(poll_id=poll_id, voter_token=token, device_id=device,
-                              ranking=json.dumps(ranking)))
+                              ranking=json.dumps(ranking), scan_nonce=nonce))
 
     try:
         db.session.commit()
@@ -982,7 +1028,7 @@ def admin_poll(poll_id):
         tie_places=tie_places, shared_phones=shared_phones, codeless=codeless,
         wrong_codes=wrong_codes_seen.get(poll_id, 0),
         printed=stats["printed"], unprinted=stats["unprinted"],
-        public_url_warning=public_url_warning(),
+        public_url_warning=public_url_warning(), door_code=door_code(poll) if poll.require_scan and poll.is_open else "",
         rounds=rounds, winner=winner, placements=placements,
     )
 
@@ -1200,10 +1246,30 @@ def admin_show_pin(poll_id):
     return redirect(url_for("admin_show_screen", poll_id=poll_id))
 
 
+SCREEN_MAX_AGE = 12 * 3600
+
+
+def _screen_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt="voting-screen")
+
+
 @app.route("/admin/polls/<int:poll_id>/show")
 @admin_required
 def admin_show_screen(poll_id):
+    """Hands the projector its own signed link, so the screen keeps working if the
+    admin logs out or the admin session ends mid-vote."""
+    Poll.query.get_or_404(poll_id)
+    return redirect(url_for("voting_screen", token=_screen_signer().dumps(poll_id)))
+
+
+@app.route("/screen/<token>")
+def voting_screen(token):
     """Full-screen page for the projector: the poll's QR, its short link and the room PIN."""
+    try:
+        poll_id = _screen_signer().loads(token, max_age=SCREEN_MAX_AGE)
+    except BadSignature:
+        return render_template("error.html", title="This screen link has expired",
+                               message="Open the voting screen again from the poll's admin page."), 404
     poll = Poll.query.get_or_404(poll_id)
     base = public_base()
     scan = poll.require_scan and poll.is_open and poll.room_key

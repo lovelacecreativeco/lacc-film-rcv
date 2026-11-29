@@ -262,7 +262,7 @@
   {% else %}
   <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
     Anyone with the link can vote once <em>per browser</em>. A private window or a second phone counts as a new voter
-    and is not flagged; a burst shows up in the per-minute strip under Ballots. Add a room PIN below to make voting from outside the room harder.
+    and is not flagged; a burst shows up in the per-minute strip under Ballots.{% if not poll.require_scan and not poll.require_pin %} Pick a room check below to make voting from outside the room harder.{% endif %}
   </p>
   {% endif %}
 
@@ -297,7 +297,7 @@
   {% set room = 'scan' if poll.require_scan else ('pin' if poll.require_pin else 'none') %}
   <div class="mode-switch three" role="group" aria-label="Room check">
     {% for value, title, blurb in [
-      ("scan", "Scan the screen", "Students must scan the QR on the voting screen. It changes every 20 seconds, so a shared link or photo stops working."),
+      ("scan", "Scan the screen", "Students must scan the QR on the voting screen. It changes every 20 seconds, so a shared link or photo stops working within a minute."),
       ("pin", "Room PIN", "Students type a 4-digit PIN from the screen. Easy to text to a friend."),
       ("none", "None", "Anyone with the link can vote.")] %}
     {% set on = value == room %}
@@ -311,6 +311,17 @@
     </form>
     {% endfor %}
   </div>
+  {% if door_code %}
+  <div style="display:flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:0.85rem; padding:0.75rem 0.9rem; border:1px dashed var(--border); border-radius:8px;">
+    <div>
+      <div style="font-size:0.75rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.07em;">Door code, for you only</div>
+      <div style="font-size:1.8rem; font-weight:900; letter-spacing:0.14em; color:var(--accent); font-family:ui-monospace, monospace;">{{ door_code }}</div>
+    </div>
+    <div style="flex:1; min-width:200px; font-size:0.8rem; color:var(--muted); line-height:1.5;">
+      A student whose phone can't scan taps "Can't scan?" and types this. Read it to them in person; never put it on the projector. It changes each time you open the poll.
+    </div>
+  </div>
+  {% endif %}
   {% if poll.require_pin and poll.is_open and poll.room_pin %}
   <div style="display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap; margin-bottom:0.85rem;">
     <div style="font-size:2.6rem; font-weight:900; letter-spacing:0.12em; color:var(--accent); font-variant-numeric:tabular-nums;">{{ poll.room_pin }}</div>
@@ -324,7 +335,7 @@
   {% endif %}
   <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
   {% if room == 'scan' %}
-    Put the voting screen on the projector{% if poll.is_open %} (button above){% endif %}. Each scan marks that phone as in the room until the poll is reopened.
+    Put the voting screen on the projector{% if poll.is_open %} (button above){% endif %}. Each scan lets that phone send one ballot.
     {% if poll.require_code %}A student who scans their slip is asked to scan the screen next; their code is kept, so they don't type it.{% endif %}
     It doesn't stop someone in the room voting again from a private window{% if not poll.require_code %}; Guarded mode does{% endif %}.
   {% elif room == 'pin' %}
@@ -487,7 +498,7 @@
       <span>{{ t.count }}</span>
       {% if peak >= 8 and t.count >= peak * 0.8 %}
       <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/void-bulk" style="margin-left:auto;"
-        onsubmit="return confirm({{ ('Void every counted ballot sent at ' ~ t.minute.strftime('%-I:%M %p') ~ '? Each one can be restored from the list.') | tojson }})">
+        onsubmit="return confirm({{ ('Void every counted ballot sent at ' ~ t.minute.strftime('%-I:%M %p') ~ '? Honest ballots from that minute are voided too; restore them one by one from the list.') | tojson }})">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="minute" value="{{ t.minute.strftime('%Y-%m-%dT%H:%M') }}">
         <button class="btn btn-ghost btn-sm" style="padding:0.15rem 0.5rem;">Void this minute</button>

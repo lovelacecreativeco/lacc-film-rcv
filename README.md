@@ -1,4 +1,4 @@
-# 🎬 LACC Cinema & TV Ranked Choice Voting System
+# LACC Cinema & TV Ranked Choice Voting System
 
 Ranked Choice Voting for student film screenings at Los Angeles City College — Cinema & Television Department.
 
@@ -15,14 +15,13 @@ Self-hosted, Docker-based. No student login required to vote.
 - **Multiple independent polls** — create a named poll for each event, on demand
 - **Step-by-step ballot wizard** — students pick their favorite, then their second, then their third... one question at a time. Clean, mobile-first, no confusion
 - **Open or guarded voting, per poll** — *Open*: students scan the QR on the screen, one ballot per phone browser (fine for a class session). *Guarded*: each voter needs a printed one-time code (for the showcase). Switch any time the poll is closed
-- **Voting screen** — one click puts a full-screen QR to the ballot, its short link and the room PIN on the projector. It updates by itself when you open the poll or make a new PIN
+- **Voting screen** — one click puts a full-screen QR to the ballot on the projector, plus the short link (when there's no scan check) or the room PIN. It has its own signed link, so it keeps working if you log out of admin, and it updates by itself when you open or close the poll. If it loses its connection it hides the QR and says so in red
 - **One-time ballot codes** — print a slip per student (code + QR). Each code counts once per poll, so private windows, cleared cookies and second phones don't add votes
 - **Code books** — a named stack of slips for one audience (a class, the showcase crowd). Make and print it before any films exist; one slip works across every poll that uses the book (Day 1 and Day 2)
-- **Room check: scan the screen** (default for new polls) — the QR on the voting screen changes every 20 seconds. Scanning it marks that phone as in the room, then opens the plain ballot link, so a link pasted into a group chat or a photo of the screen stops working within about a minute. It does not stop someone in the room voting again from a private window; Guarded mode does
+- **Room check: scan the screen** (default for new polls) — the QR on the voting screen changes every 20 seconds. Each scan lets that phone send one ballot, then opens the plain ballot link, so a link pasted into a group chat or a photo of the screen stops working within about a minute. A student whose phone can't scan taps **Can't scan?** and types the **door code** you read them from the admin page. It does not stop someone in the room scanning again from a private window; Guarded mode does
 - **Room PIN** (the other room check) — a 4-digit number on the projector, new each time the poll opens, which makes voting from outside the room harder (anyone in the room can still text it, so press **New PIN** halfway through a long session)
 - **Import winners** — pull the top 3 (or N) from each class poll into the final showcase, with student, class and where each placed
 - **Ballot review** — every ballot listed with time, code and phone number (#7 ×3 flags one phone sending several ballots), a votes-per-minute strip to spot bursts, and **Void / Restore** per ballot
-- **Cookie-only mode** (optional, weaker) — one vote per browser, for informal polls
 - **Film details on one line** — class (with its color dot), genre, professor and semester under each title; values every film shares are hidden
 - **Multi-genre support** — comma-separated in CSV
 - **CSV import** — upload your film list in one shot with a downloadable template
@@ -135,7 +134,7 @@ Add a proxy host pointing to port `5000` (or your `APP_PORT`) and turn on SSL. T
 ### On voting night
 
 7. Guarded polls only: hand **one slip per person** at the door, as they come in. Never leave the stack on a table, and never post the codes in a chat
-8. Students scan the QR on the screen or on their slip (or open the short link) and pick their favorite, then second favorite, etc.
+8. Students scan the QR on the screen (Guarded: their slip first, then the screen) and pick their favorite, then second favorite, etc. With **Scan the screen**, the short link alone doesn't vote; a student who can't scan taps **Can't scan?** and you read them the door code from the Room Check card
 9. Vote in the room, in a short window (for example 5 minutes after the last film), then click **Close Poll**. The page shows how many students have the ballot open; they get 90 seconds after Close to send it
 10. Before revealing, check the **Ballots** panel: does the count match the slips handed out and the people in the room? Any burst in the per-minute strip? **Void** what doesn't belong. Voided ballots stay listed and can be restored
 11. Results appear on your admin page — winner, 1st–5th place standings, round-by-round breakdown, and any tie-break explained
@@ -152,15 +151,15 @@ To hide the results again, click the same button to toggle off.
 ## Class rounds and multi-day showcases
 
 **Each class picks its own best films**
-1. **Admin → Code books**: make one book per class, e.g. `Cinema 002 (Prof. Kim)`, and print its slips. No films are needed yet.
-2. Create a poll per class (`Cinema 002 Best of Semester`) and pick that class's book. Add films when they're ready.
-3. Run each class vote as usual, then close it.
+1. Create a poll per class (`Cinema 002 Best of Semester`). For a normal class session pick **Open** with **Scan the screen**: no slips to print. If a class vote matters more, pick **Guarded** and give it its own code book (**Admin → Code books**, e.g. `Cinema 002 (Prof. Kim)`), which you can print before any films exist.
+2. Add films when they're ready.
+3. Run each class vote, then close it.
 
 **Showcase over two days**
 1. Make one book, e.g. `Fall 2026 Showcase audience`, and print its slips.
-2. Create `Showcase Day 1` and `Showcase Day 2` polls that both use it. Tick **Require a room PIN**.
+2. Create `Showcase Day 1` and `Showcase Day 2` polls, both **Guarded**, both using that book, with **Room check: Scan the screen** (or **Room PIN** if many guests have no phone camera).
 3. Hand out the slips at the door on either day. One slip votes once on Day 1 and once on Day 2. Someone who only comes on Day 1 simply doesn't vote on Day 2.
-4. Before you open a poll, click **Show voting screen** and put it on the projector. Students scan their slip and type the PIN. The PIN is new each time a poll opens, so a slip from yesterday is harder to use from home today.
+4. Before you open a poll, click **Show voting screen** and put it on the projector. Students scan their slip, then the screen (or type the PIN). The screen QR and the PIN are new each time a poll opens, so a slip from yesterday is harder to use from home today.
 
 **Final showcase**
 1. Create the final poll, then use **Import winners from other polls**: tick the class polls and choose top 3. Each film shows where it placed (`1st place, Cinema 002 Best of Semester`). Running it again after you void ballots updates each film's place, adds films that moved into the top 3 and lists films that dropped out, so you can remove them.
@@ -178,7 +177,9 @@ To hide the results again, click the same button to toggle off.
 | One phone shows `#7 ×3` in the Ballots panel | One phone sent three ballots. It may be a lent phone; ask, and Void what doesn't belong |
 | QR codes on the slip page are missing | The QR library didn't load. Check the internet connection and reload before printing |
 | Slips point at an address students can't open | Set `PUBLIC_URL`, generate fresh codes and print those |
-| A student says "That QR code has expired" | Their phone was slow or they scanned a photo. Have them scan the screen again. Students without a camera can't vote with *Scan the screen*; switch that poll's room check to Room PIN while it's closed |
+| A student says "That QR code has expired" | Their phone was slow or they scanned a photo. Have them scan the screen again |
+| A student's phone can't scan (no camera, or the QR opens inside Instagram or Snapchat) | Have them tap **Can't scan?** and read them the **door code** from the Room Check card. Never put it on the projector |
+| The voting screen says "lost its connection" | The projector laptop lost WiFi. Reload the page once it's back |
 | A student says the room PIN doesn't work | Check the PIN on the admin page or projector; if you clicked **New PIN**, they need the new one |
 | A slip opens "Voting isn't open right now" | No poll using that slip's code book is open. Open the right poll, or check the poll uses the right book |
 
