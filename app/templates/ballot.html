@@ -176,6 +176,7 @@
     .step-prompt .pick-sub { display: none; }
     .step-prompt { margin-bottom: 0.5rem !important; }
   }
+  .door-input::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: 0; color: var(--muted); opacity: 0.7; }
 </style>
 {% endblock %}
 
@@ -219,7 +220,7 @@
     <form method="GET" action="/poll/{{ poll.id }}" autocomplete="off">
       {% if code %}<input type="hidden" name="code" value="{{ code }}">{% endif %}
       <input type="text" name="door" aria-label="Code from the organizer" inputmode="text" autocapitalize="characters"
-        spellcheck="false" maxlength="12" placeholder="ABC123" required
+        spellcheck="false" maxlength="12" placeholder="6 characters" required class="door-input"
         style="font-size:1.4rem; font-weight:800; letter-spacing:0.18em; text-align:center; text-transform:uppercase; margin-bottom:0.75rem;">
       <button type="submit" class="btn btn-secondary" style="width:100%;">Continue</button>
     </form>

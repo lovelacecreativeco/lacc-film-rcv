@@ -167,6 +167,11 @@
 
   <div class="action-grid">
     <a href="/admin/polls/{{ poll.id }}/show" target="_blank" class="btn {% if poll.is_open %}btn-primary{% else %}btn-secondary{% endif %}" style="align-self:center;">Show voting screen &#8599;</a>
+    <form method="POST" action="/admin/polls/{{ poll.id }}/screen/new" style="align-self:center;"
+      onsubmit="return confirm('Make a new screen link? The screen that is up now stops working and must be opened again. Use this if someone photographed the projector address bar.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-ghost btn-sm">New screen link</button>
+    </form>
     {% if poll.is_open %}
     <form method="POST" action="/admin/polls/{{ poll.id }}/close"
       onsubmit="return confirm({{ ('Close voting now?' ~ ((' ' ~ on_ballot ~ ' student(s) have the ballot open; they get ' ~ grace ~ ' seconds to send it.') if poll.require_code and on_ballot else '')) | tojson }})">
@@ -311,15 +316,26 @@
     </form>
     {% endfor %}
   </div>
-  {% if door_code %}
+  {% if poll.require_scan and poll.is_open %}
   <div style="display:flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:0.85rem; padding:0.75rem 0.9rem; border:1px dashed var(--border); border-radius:8px;">
+    {% if door_code %}
     <div>
-      <div style="font-size:0.75rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.07em;">Door code, for you only</div>
+      <div style="font-size:0.75rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.07em;">Door code, for one student</div>
       <div style="font-size:1.8rem; font-weight:900; letter-spacing:0.14em; color:var(--accent); font-family:ui-monospace, monospace;">{{ door_code }}</div>
     </div>
     <div style="flex:1; min-width:200px; font-size:0.8rem; color:var(--muted); line-height:1.5;">
-      A student whose phone can't scan taps "Can't scan?" and types this. Read it to them in person; never put it on the projector. It changes each time you open the poll.
+      Show it on this screen or say it quietly to the student who can't scan. They tap "Can't scan?" and type it.
+      It works <strong>once</strong>, for the next {{ (door_left // 60) }}:{{ '%02d' % (door_left % 60) }}. Never put it on the projector.
     </div>
+    {% else %}
+    <div style="flex:1; min-width:200px; font-size:0.8rem; color:var(--muted); line-height:1.5;">
+      A student whose phone can't scan? Make a door code: it works once, for 2 minutes.
+    </div>
+    {% endif %}
+    <form method="POST" action="/admin/polls/{{ poll.id }}/door/new">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn {% if door_code %}btn-ghost{% else %}btn-secondary{% endif %} btn-sm">{% if door_code %}New door code{% else %}Let one student in{% endif %}</button>
+    </form>
   </div>
   {% endif %}
   {% if poll.require_pin and poll.is_open and poll.room_pin %}
@@ -335,7 +351,7 @@
   {% endif %}
   <p style="font-size:0.83rem; color:var(--muted); line-height:1.55;">
   {% if room == 'scan' %}
-    Put the voting screen on the projector{% if poll.is_open %} (button above){% endif %}. Each scan lets that phone send one ballot.
+    Put the voting screen on the projector{% if poll.is_open %} (button above){% endif %}. Each scan counts once, but a QR link copied off the screen still works for about a minute, so the Ballots list shows how many ballots came from each QR.
     {% if poll.require_code %}A student who scans their slip is asked to scan the screen next; their code is kept, so they don't type it.{% endif %}
     It doesn't stop someone in the room voting again from a private window{% if not poll.require_code %}; Guarded mode does{% endif %}.
   {% elif room == 'pin' %}
@@ -484,6 +500,20 @@
     <span style="flex:1;">{{ codeless }} counted ballot{{ 's' if codeless != 1 }} came in while this poll was Open, without a code. They still count.</span>
     <button class="btn btn-ghost btn-sm">Void ballots without a code</button>
   </form>
+  {% endif %}
+  {% if qr_groups %}
+  <div style="margin-bottom:0.85rem; font-size:0.8rem; color:var(--muted);">
+    <div style="margin-bottom:0.35rem;">Ballots per QR code on the screen. One QR shows for 20 seconds; a count much higher than the people who scanned then is a shared link.</div>
+    {% for g in qr_groups[:6] %}
+    <form method="POST" action="/admin/polls/{{ poll.id }}/ballots/void-bulk" class="inline-form" style="margin:0.2rem 0;"
+      onsubmit="return confirm({{ ('Void the ' ~ g.count ~ ' ballot(s) ' ~ ('from door codes' if g.via == 'door' else 'from this QR') ~ '? Honest ones go too; restore them from the list.') | tojson }})">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="via" value="{{ g.via }}">
+      <span class="mono" style="min-width:7.5rem; display:inline-block; {% if g.count >= 15 %}color:var(--error); font-weight:700;{% endif %}">{% if g.via == 'door' %}Door codes{% else %}QR #{{ g.via[-4:] }}{% endif %}: {{ g.count }}</span>
+      <button class="btn btn-ghost btn-sm" style="padding:0.15rem 0.5rem;">Void these</button>
+    </form>
+    {% endfor %}
+  </div>
   {% endif %}
   {% if shared_phones %}
   <div class="warn-box">
@@ -744,7 +774,7 @@ setInterval(async () => {
     document.querySelectorAll('[data-live]').forEach(el => {
       if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
       const fresh = doc.querySelector(`[data-live="${el.dataset.live}"]`);
-      if (fresh) el.replaceWith(fresh);
+      if (fresh && fresh.outerHTML !== el.outerHTML) el.replaceWith(fresh);
     });
   } catch (e) {}
 }, 8000);

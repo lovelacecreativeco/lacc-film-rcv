@@ -130,6 +130,9 @@ class Poll(db.Model):
     room_pin        = db.Column(db.String(8), nullable=True)    # new random PIN each time it opens
     require_scan    = db.Column(db.Boolean, default=False, nullable=False)  # must scan the changing screen QR
     room_key        = db.Column(db.String(32), nullable=True)   # new each time it opens; signs the screen QR
+    door_code       = db.Column(db.String(16), nullable=True)   # single-use code for one student who can't scan
+    door_expires    = db.Column(db.DateTime, nullable=True)
+    screen_key      = db.Column(db.String(32), nullable=True)   # in the projector's link; "New screen link" changes it
     top_n           = db.Column(db.Integer, default=5)
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
     films           = db.relationship("Film",       backref="poll", lazy=True, cascade="all, delete-orphan")
@@ -212,6 +215,9 @@ _COLUMN_UPGRADES = [
     ("poll",   "require_scan", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("poll",   "room_key",     "VARCHAR(32)"),
     ("ballot", "scan_nonce",   "VARCHAR(32)"),
+    ("poll",   "door_code",    "VARCHAR(16)"),
+    ("poll",   "door_expires", "TIMESTAMP"),
+    ("poll",   "screen_key",   "VARCHAR(32)"),
     ("film",   "source",       "VARCHAR(300) DEFAULT ''"),
     ("film",   "source_poll_id", "INTEGER"),
     ("film",   "source_film_id", "INTEGER"),
@@ -223,7 +229,11 @@ _COLUMN_UPGRADES = [
 
 
 def upgrade_schema():
-    db.create_all()
+    try:
+        db.create_all()
+    except Exception:
+        db.session.rollback()
+        db.create_all()          # another process created some tables first; finish the rest
     insp = inspect(db.engine)
     for table, column, ddl in _COLUMN_UPGRADES:
         if column in {c["name"] for c in insp.get_columns(table)}:
@@ -236,8 +246,12 @@ def upgrade_schema():
             insp = inspect(db.engine)
             if column not in {c["name"] for c in insp.get_columns(table)}:
                 raise
-    with db.engine.begin() as conn:
-        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_ballot_scan ON ballot (poll_id, scan_nonce)"))
+    try:
+        with db.engine.begin() as conn:
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_ballot_scan ON ballot (poll_id, scan_nonce)"))
+    except Exception:
+        if "uq_ballot_scan" not in {i["name"] for i in inspect(db.engine).get_indexes("ballot")}:
+            raise
 
 
 # ── Security helpers ──────────────────────────────────────────────────────────
@@ -436,20 +450,33 @@ def scan_nonce(poll):
     return mark[1] if isinstance(mark, list) and len(mark) > 1 else None
 
 
-def mark_in_room(poll):
-    """A fresh scan (or the organizer's door code): in the room, with a new nonce,
-    so in Open mode each scan sends at most one ballot."""
+def mark_in_room(poll, via):
+    """A fresh scan of QR `via` (its step number), or "door": in the room, with a
+    new nonce, so in Open mode this browser sends at most one ballot. The nonce
+    starts with `via`, so the admin can see how many ballots came from one QR."""
     rooms = session.get("rooms", {})
-    rooms[str(poll.id)] = [poll.room_key, secrets.token_hex(8)]
+    rooms[str(poll.id)] = [poll.room_key, f"{via}.{secrets.token_hex(8)}"]
     session["rooms"] = rooms
 
 
-def door_code(poll):
-    """Organizer-only code for a student whose phone can't scan. New each opening."""
-    if not poll.room_key:
-        return ""
-    digest = hmac.new(app.secret_key.encode(), f"door:{poll.id}:{poll.room_key}".encode(), "sha256").digest()
-    return "".join(CODE_ALPHABET[b % len(CODE_ALPHABET)] for b in digest[:6])
+DOOR_SECONDS = 120
+
+
+def door_code_live(poll):
+    if poll.door_code and poll.door_expires and poll.door_expires > datetime.utcnow():
+        return poll.door_code
+    return ""
+
+
+def use_door_code(poll, typed):
+    """Single use: the first student to type it gets in, and it's gone."""
+    if not typed:
+        return False
+    used = (Poll.query.filter(Poll.id == poll.id, Poll.door_code == typed,
+                              Poll.door_expires > datetime.utcnow())
+            .update({"door_code": None, "door_expires": None}, synchronize_session=False))
+    db.session.commit()
+    return used == 1
 
 
 def room_ok(poll):
@@ -623,6 +650,8 @@ def ballot(poll_id):
 
     token = voter_cookie(poll_id)
     voted_here = bool(token and Ballot.query.filter_by(poll_id=poll_id, voter_token=token).first())
+    if voted_here and not poll.require_code and receipt_for(poll_id):
+        return render_template("thank_you.html", poll=poll, receipt=receipt_for(poll_id))
 
     code, code_error, pin_error = "", None, None
     if poll.require_code:
@@ -660,15 +689,16 @@ def ballot(poll_id):
     door_error = None
     door = normalize_code(request.args.get("door"))
     if poll.require_scan and not scan_ok(poll) and door:
-        if hmac.compare_digest(door, door_code(poll)):
-            mark_in_room(poll)
+        if use_door_code(poll, door):
+            mark_in_room(poll, "door")
             # Drop the door code from the address bar, so a copied link doesn't carry it.
             return redirect(url_for("ballot", poll_id=poll_id, code=code or None))
         elif code_guessing_blocked():
             door_error = too_many_wrong("tries")
         else:
             note_wrong_code(poll_id)
-            door_error = "That isn't the code. Ask the organizer to read it again."
+            door_error = ("That code isn't valid. Each code works once, for 2 minutes. "
+                          "Ask the organizer for a new one.")
     need_scan = not scan_ok(poll)
     if need_scan and code:
         # Came from a slip: keep the code, so scanning the screen lands on the ballot.
@@ -702,7 +732,7 @@ def scan_in(poll_id, token):
         return redirect(url_for("ballot", poll_id=poll_id))
     if not scan_token_valid(poll, token):
         return redirect(url_for("ballot", poll_id=poll_id, scan="expired"))
-    mark_in_room(poll)
+    mark_in_room(poll, token.split("-", 1)[0])
     code = session.get("pending_codes", {}).get(str(poll_id))
     # Plain link from here on: copying the address bar shares nothing useful.
     return redirect(url_for("ballot", poll_id=poll_id, code=code or None))
@@ -1003,6 +1033,12 @@ def admin_poll(poll_id):
     } for b in ballots]
     shared_phones = sum(1 for n in per_phone.values() if n > 1)
     codeless = sum(1 for b in ballots if not b.voided and b.code_id is None)
+    # Open + scan: ballots per QR code shown on the screen (and per door code).
+    per_qr = defaultdict(int)
+    for b in ballots:
+        if b.scan_nonce and not b.voided:
+            per_qr[b.scan_nonce.split(".", 1)[0]] += 1
+    qr_groups = sorted(({"via": k, "count": n} for k, n in per_qr.items()), key=lambda g: -g["count"])
     timeline, peak = ballots_per_minute(ballots)
 
     stats = book_stats(poll)
@@ -1028,7 +1064,9 @@ def admin_poll(poll_id):
         tie_places=tie_places, shared_phones=shared_phones, codeless=codeless,
         wrong_codes=wrong_codes_seen.get(poll_id, 0),
         printed=stats["printed"], unprinted=stats["unprinted"],
-        public_url_warning=public_url_warning(), door_code=door_code(poll) if poll.require_scan and poll.is_open else "",
+        public_url_warning=public_url_warning(), door_code=door_code_live(poll) if poll.require_scan and poll.is_open else "",
+        door_left=int((poll.door_expires - datetime.utcnow()).total_seconds()) if door_code_live(poll) else 0,
+        qr_groups=qr_groups,
         rounds=rounds, winner=winner, placements=placements,
     )
 
@@ -1220,6 +1258,29 @@ def admin_toggle_pin(poll_id):
     return redirect(url_for("admin_poll", poll_id=poll_id))
 
 
+@app.route("/admin/polls/<int:poll_id>/door/new", methods=["POST"])
+@admin_required
+def admin_new_door_code(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    if not (poll.is_open and poll.require_scan):
+        flash("Door codes are for an open poll that uses Scan the screen.", "error")
+        return redirect(url_for("admin_poll", poll_id=poll_id))
+    poll.door_code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+    poll.door_expires = datetime.utcnow() + timedelta(seconds=DOOR_SECONDS)
+    db.session.commit()
+    return redirect(url_for("admin_poll", poll_id=poll_id) + "#pin")
+
+
+@app.route("/admin/polls/<int:poll_id>/screen/new", methods=["POST"])
+@admin_required
+def admin_new_screen_link(poll_id):
+    poll = Poll.query.get_or_404(poll_id)
+    poll.screen_key = secrets.token_hex(8)
+    db.session.commit()
+    flash("New screen link made. The old one stops working: open the voting screen again.", "success")
+    return redirect(url_for("admin_poll", poll_id=poll_id))
+
+
 @app.route("/admin/polls/<int:poll_id>/lockouts/clear", methods=["POST"])
 @admin_required
 def admin_clear_lockouts(poll_id):
@@ -1258,19 +1319,25 @@ def _screen_signer():
 def admin_show_screen(poll_id):
     """Hands the projector its own signed link, so the screen keeps working if the
     admin logs out or the admin session ends mid-vote."""
-    Poll.query.get_or_404(poll_id)
-    return redirect(url_for("voting_screen", token=_screen_signer().dumps(poll_id)))
+    poll = Poll.query.get_or_404(poll_id)
+    if not poll.screen_key:
+        poll.screen_key = secrets.token_hex(8)
+        db.session.commit()
+    return redirect(url_for("voting_screen", token=_screen_signer().dumps([poll_id, poll.screen_key])))
 
 
 @app.route("/screen/<token>")
 def voting_screen(token):
     """Full-screen page for the projector: the poll's QR, its short link and the room PIN."""
+    expired = (render_template("error.html", title="This screen link has expired",
+                               message="Open the voting screen again from the poll's admin page."), 404)
     try:
-        poll_id = _screen_signer().loads(token, max_age=SCREEN_MAX_AGE)
-    except BadSignature:
-        return render_template("error.html", title="This screen link has expired",
-                               message="Open the voting screen again from the poll's admin page."), 404
+        poll_id, key = _screen_signer().loads(token, max_age=SCREEN_MAX_AGE)
+    except (BadSignature, ValueError, TypeError):
+        return expired
     poll = Poll.query.get_or_404(poll_id)
+    if not poll.screen_key or not hmac.compare_digest(str(key), poll.screen_key):
+        return expired
     base = public_base()
     scan = poll.require_scan and poll.is_open and poll.room_key
     return render_template("pin_show.html", poll=poll,
@@ -1525,8 +1592,12 @@ def admin_void_bulk(poll_id):
     Poll.query.get_or_404(poll_id)
     live = Ballot.query.filter_by(poll_id=poll_id, voided=False).all()
     minute = request.form.get("minute", "")
+    via = request.form.get("via", "")
     if request.form.get("nocode") == "1":
         hit, what = [b for b in live if b.code_id is None], "without a code"
+    elif via:
+        hit = [b for b in live if b.scan_nonce and b.scan_nonce.split(".", 1)[0] == via]
+        what = "from door codes" if via == "door" else "from that one QR code"
     elif minute:
         hit = [b for b in live if local_time(b.submitted_at).strftime("%Y-%m-%dT%H:%M") == minute]
         what = f"sent at {minute[-5:]}"

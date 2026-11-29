@@ -8,6 +8,12 @@
   body.show footer, body.show .flash-messages, body.show > header, body.show header { display: none; }
   .stale-msg { display: none; color: var(--error); font-weight: 800; font-size: clamp(1.1rem, 2.1vw, 2.2rem); margin-top: 2vh; }
   body.stale .stale-msg { display: block; }
+  body.stale .eyebrow { display: none; }
+  .offline { display: none; color: var(--error); }
+  body.stale .offline { display: block; }
+  .fs-btn { position: fixed; top: 1rem; right: 1rem; opacity: 0.5; }
+  .fs-btn:hover { opacity: 1; }
+  :fullscreen .fs-btn, body.fs .fs-btn { display: none; }
   body.stale #qr { visibility: hidden; }
   body.stale .qr-box { opacity: 0.12; }
   .screen { display: grid; grid-template-columns: auto 1fr; gap: 5vw; align-items: center; max-width: 1600px; width: 100%; margin: 0 auto; }
@@ -32,6 +38,7 @@
 </style>
 {% endblock %}
 {% block content %}
+<button class="btn btn-ghost btn-sm fs-btn" type="button" id="fs-btn">Full screen (F11)</button>
 <div class="screen">
   <div class="qr-box"><div id="qr" role="img" aria-label="QR code for {{ short_url }}"></div></div>
   <div>
@@ -45,6 +52,7 @@
       <div class="eyebrow wait">Voting opens soon</div>
       {% endif %}
     </div>
+    <div class="eyebrow offline" style="font-size: clamp(1rem, 1.8vw, 1.9rem); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase;">Screen offline</div>
     <div class="poll-name">{{ poll.name }}</div>
     <div data-live="qr" data-url="{{ poll_url }}" hidden></div>
     <div class="how">
@@ -89,6 +97,10 @@
     shownUrl = url;
   }
   drawQr();
+  // Full screen hides the address bar, so nobody photographs this page's link.
+  const fsBtn = document.getElementById('fs-btn');
+  fsBtn.addEventListener('click', () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen());
+  document.addEventListener('fullscreenchange', () => document.body.classList.toggle('fs', !!document.fullscreenElement));
   // Pick up the poll opening or closing, a new PIN or a new QR. If updates stop
   // (network down, link expired) while voting is open, say so instead of leaving
   // a QR up that stops working after a minute.

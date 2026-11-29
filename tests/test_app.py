@@ -810,20 +810,69 @@ def test_screen_keeps_working_after_admin_logout():
     assert app.test_client().get("/screen/forged-token").status_code == 404
 
 
-def test_door_code_lets_a_student_in_without_scanning():
-    # Round 5 F2
+def test_door_code_lets_one_student_in_once():
+    # Round 5 F2, round 6 F1: single use, 2 minutes, made by the organizer
+    c = admin_client()
     pid, ids, _ = scan_poll()
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/door/new", data={"csrf_token": tok})
     with app.app_context():
-        code = rcv.door_code(db.session.get(Poll, pid))
+        code = db.session.get(Poll, pid).door_code
+    assert code and code in c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+    assert code not in c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
     phone = app.test_client()
-    assert "the code" in phone.get(f"/poll/{pid}?door=ZZZZZZ").get_data(as_text=True)
+    assert "works once" in phone.get(f"/poll/{pid}?door=ZZZZZZ").get_data(as_text=True)
     r = phone.get(f"/poll/{pid}?door={code}")
     assert r.headers["Location"].endswith(f"/poll/{pid}")       # door code not left in the address bar
-    assert 'id="ballot-form"' in phone.get(f"/poll/{pid}").get_data(as_text=True)
     assert cast(pid, [ids[0]], client=phone).headers["Location"].endswith("/thanks")
+    # the same code read aloud or posted in a chat does nothing more
+    friend = app.test_client()
+    assert "works once" in friend.get(f"/poll/{pid}?door={code}").get_data(as_text=True)
+    assert not cast(pid, [ids[0]], client=friend).headers["Location"].endswith("/thanks")
+    # an expired code doesn't work
+    c.post(f"/admin/polls/{pid}/door/new", data={"csrf_token": tok})
+    with app.app_context():
+        p = db.session.get(Poll, pid)
+        p.door_expires = rcv.datetime.utcnow() - rcv.timedelta(seconds=1); code2 = p.door_code
+        db.session.commit()
+    assert "works once" in app.test_client().get(f"/poll/{pid}?door={code2}").get_data(as_text=True)
+
+
+def test_ballots_grouped_by_qr_and_voidable():
+    # Round 6 F2: one forwarded /in/ link, many browsers
     c = admin_client()
-    assert code in c.get(f"/admin/polls/{pid}").get_data(as_text=True)
-    assert code not in c.get(f"/admin/polls/{pid}/show", follow_redirects=True).get_data(as_text=True)
+    pid, ids, _ = scan_poll()
+    link = screen_link(pid)
+    for _ in range(6):
+        jar = app.test_client()
+        jar.get(link)
+        cast(pid, [ids[0]], client=jar)
+    assert counted(pid) == 6
+    html = c.get(f"/admin/polls/{pid}").get_data(as_text=True)
+    assert ": 6</span>" in html
+    via = link.rsplit("/", 1)[1].split("-")[0]
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/ballots/void-bulk", data={"via": via, "csrf_token": tok})
+    assert counted(pid) == 0
+
+
+def test_new_screen_link_kills_the_old_one():
+    # Round 6 F3
+    c = admin_client()
+    pid, ids, _ = scan_poll()
+    old = c.get(f"/admin/polls/{pid}/show").headers["Location"]
+    assert app.test_client().get(old).status_code == 200
+    tok = csrf_from(c, f"/admin/polls/{pid}")
+    c.post(f"/admin/polls/{pid}/screen/new", data={"csrf_token": tok})
+    assert app.test_client().get(old).status_code == 404
+    assert app.test_client().get(c.get(f"/admin/polls/{pid}/show").headers["Location"]).status_code == 200
+
+
+def test_back_after_open_vote_shows_receipt():
+    pid, ids, _ = make_poll(require_code=False, codes=0)
+    phone = app.test_client()
+    cast(pid, [ids[0]], client=phone)
+    assert "receipt" in phone.get(f"/poll/{pid}").get_data(as_text=True).lower()
 
 
 def test_one_scan_sends_one_ballot_in_open_mode():
