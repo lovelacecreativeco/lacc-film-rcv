@@ -190,3 +190,4 @@ details > summary { cursor: pointer; font-weight: 700; }
 .badge-neutral { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
 @media (max-width: 360px) { footer.site { letter-spacing: 0.02em; } }
 h1, h2 { text-wrap: balance; }
+@media (max-width: 360px) { .header-sub { white-space: normal; letter-spacing: 0.08em; } }
