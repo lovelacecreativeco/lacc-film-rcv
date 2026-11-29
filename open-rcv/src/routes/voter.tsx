@@ -2,8 +2,8 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { categoryStyle } from "../brand";
-import { csrfToken, deviceId, flash, isHttps, sess, touch, type Env, type C } from "../ctx";
-import { UUID_RE, uuid } from "../crypto";
+import { clientIp, csrfToken, deviceId, flash, isHttps, sess, touch, type Env, type C } from "../ctx";
+import { hmacHex, UUID_RE, uuid } from "../crypto";
 import {
   all, codeUse, computeResults, count, db, entryLabels, findCode, first, getPoll, inGrace, localTime,
   normalizeCode, pollEntries, run, stillCounting, type Code, type Entry, type Poll,
@@ -549,11 +549,19 @@ voter.post("/poll/:id/vote", async (c) => {
       flash(c, "This scan already sent a ballot. Each scan of the screen counts once.", "error");
       return c.redirect(`/poll/${pollId}`);
     }
+    // A cap per network keeps a script from stuffing an Open poll (and the free plan's quota).
+    // It is far above one room's pace: a whole class voting in the same minute stays under it.
+    const net = (await hmacHex(c.get("secret"), `net:${clientIp(c)}`)).slice(0, 12);
+    const limit = Number(c.env.OPEN_NETWORK_LIMIT ?? "120");
+    if (limit > 0 && (await count(c, "SELECT COUNT(*) AS n FROM ballot WHERE poll_id = ? AND net = ? AND submitted_at > ?", pollId, net, now - 60_000)) >= limit) {
+      flash(c, "Lots of ballots just came from this network. Wait a minute, then send yours again.", "error");
+      return back();
+    }
     const hadCookie = !!voterCookie(c, pollId);
     token = pinVoterToken(c, pollId);
     try {
-      await run(c, "INSERT INTO ballot (poll_id, voter_token, ranking, submitted_at, device_id, scan_nonce) VALUES (?, ?, ?, ?, ?, ?)",
-        pollId, token, JSON.stringify(ranking), now, device, nonce);
+      await run(c, "INSERT INTO ballot (poll_id, voter_token, ranking, submitted_at, device_id, scan_nonce, net) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        pollId, token, JSON.stringify(ranking), now, device, nonce, net);
     } catch (e) {
       if (!/UNIQUE/i.test(String(e))) throw e;
       // A double tap: both submits left before the first answer came back, so neither had the voter

@@ -19,8 +19,10 @@
     "BRAND": "open",
     // "1" lets ?brand=<name> switch the look per browser on the live site. Always on at localhost.
     "BRAND_PREVIEW": "0",
-    // Time zone for ballot times on admin pages.
+    // Fallback time zone, used only when the brand.json has no "timeZone".
     "DISPLAY_TZ": "America/Los_Angeles",
+    // Open mode: at most this many ballots a minute from one network in one poll. "0" turns it off.
+    "OPEN_NETWORK_LIMIT": "120",
     // Optional. The address voters' phones use, e.g. https://vote.example.edu. Blank = the address admin is opened at.
     "PUBLIC_URL": ""
   },

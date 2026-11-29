@@ -210,7 +210,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
             <>
               <a href={`/admin/polls/${poll.id}/show`} target="_blank" class="btn btn-primary">Show voting screen ↗</a>
               <form method="post" action={`/admin/polls/${poll.id}/close`}
-                data-confirm={`Close voting now?${poll.require_code && stats.onBallot ? ` ${stats.onBallot} voter(s) have the ballot open; they get ${GRACE_SECONDS} seconds to send it.` : ""}`}>
+                data-confirm={`Close voting now?${poll.require_code ? (stats.onBallot ? ` ${stats.onBallot} voter(s) have the ballot open; they get ${GRACE_SECONDS} seconds to send it.` : "") : " Ballots not sent yet will be refused."}`}>
                 <Csrf c={c} /><button class="btn btn-danger-quiet btn-sm">Close poll</button>
               </form>
             </>
@@ -391,18 +391,18 @@ export function AdminPoll(c: C, d: AdminPollData) {
 
       {!poll.is_open && d.counted > 0 ? (
         <div class="card">
-          <div class="section-label">Results, admin only</div>
-          <div style="margin-bottom:1.25rem;">
-            {d.placements.map((p) => (
-              <div class={`standing${p.place === 1 ? " first" : ""}`}>
-                <div class="n">{p.place}</div>
-                <div class="mono" style="width:5rem; flex-shrink:0;">{ordinal(p.place)} place</div>
-                <div class="t">{p.label}</div>
-              </div>
-            ))}
-          </div>
-          <details class="rounds" open={d.tiePlaces.length > 0 || d.place !== 1}>
-            <summary>Round-by-round breakdown</summary>
+          <div class="section-label">Results</div>
+          {/* Folded until published, so a laptop facing the room doesn't spoil the reveal. */}
+          <details class="rounds" open={!!poll.results_visible || d.tiePlaces.length > 0 || d.place !== 1}>
+            <summary>{poll.results_visible ? "Standings and round-by-round count" : "Show the results here (only you can see them)"}</summary>
+            <div style="margin-bottom:1.25rem;">
+              {d.placements.map((p) => (
+                <div class={`standing${p.place === 1 ? " first" : ""}`}>
+                  <div class="n">{p.place}</div>
+                  <div class="t">{p.label}</div>
+                </div>
+              ))}
+            </div>
             <RoundsBreakdown placements={d.placements} place={d.place} base={`/admin/polls/${poll.id}`} />
           </details>
         </div>

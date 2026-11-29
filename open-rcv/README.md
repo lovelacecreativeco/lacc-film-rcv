@@ -9,9 +9,14 @@ It runs on Cloudflare's free plan: one Worker, its static files and one D1 datab
 
 > Publishing this repo yourself? Replace `YOUR-ORG/open-rcv` in the button link above with your public GitHub repo. The button only works for public repos on github.com or gitlab.com.
 
-| Default brand | Same app, LACC Cinema & Television brand |
+| Default brand, on a phone | Same app, LACC Cinema & Television brand |
 |---|---|
 | ![OpenRCV ballot](docs/ballot-open.png) | ![LACC ballot](docs/ballot-lacc.png) |
+
+The projector: the QR voters scan, and the reveal from last place to first.
+
+![Voting screen on the projector](docs/screen-lacc.png)
+![Results reveal on the projector](docs/reveal-lacc.png)
 
 ## What it does
 
@@ -68,10 +73,10 @@ npm run deploy
 
 `npm run deploy` brings the database up to date (`migrations/`), then ships the Worker. The first time, it deploys once so Cloudflare creates the database, then migrates.
 
-Two settings matter once it's live:
+Three settings matter once it's live:
 
 - **ADMIN_PASSWORD** (a secret, at least 10 characters). Until it's set, `/admin` shows a page that explains how to set it.
-- **timeZone** in your `brand.json` (for example `Europe/London`). Receipts and admin pages show times in it.
+- **timeZone** in your `brand.json` (for example `Europe/London`). Receipts and admin pages show times in it. (`DISPLAY_TZ` in `wrangler.jsonc` is only a fallback for a brand without one.)
 - **PUBLIC_URL** in `wrangler.jsonc`, for example `https://vote.example.edu`. Slips and the projector QR point here. If you leave it blank, they point to the address you opened admin at.
 
 `SECRET_KEY` signs cookies. It's optional: if it isn't set, the app makes one on first run and keeps it in D1.
@@ -113,7 +118,7 @@ Cloudflare's free plan allows 100,000 Worker requests a day and 10 ms of CPU tim
 
 ## What it can't stop
 
-- In **Open** mode, one person can vote again from a private window or a second phone. That isn't flagged, though bursts show in the per-minute strip. Use **Guarded** mode when that matters.
+- In **Open** mode, one person can vote again from a private window or a second phone, and a script can send many ballots. That isn't flagged, though bursts show in the per-minute strip. A cap of 120 ballots a minute from one network per poll (`OPEN_NETWORK_LIMIT` in `wrangler.jsonc`) slows a script down, but it doesn't stop one that switches networks. Use **Guarded** mode when the result matters.
 - **Room PIN** can be texted to a friend, and it only slows down remote guessing (a phone is locked out after 10 wrong tries, but a script can use fresh browsers).
 - **Scan the screen:** one scanned link works for about a minute after it leaves the screen, and in that minute it can be reused from private windows. The Ballots list counts ballots per QR, and **Void these** removes a batch from one QR.
 - One deployment has one organizer password. There are no user accounts.

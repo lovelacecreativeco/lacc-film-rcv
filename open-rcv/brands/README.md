@@ -13,7 +13,7 @@ That's all. `npm run dev`, `npm test` and `npm run deploy` find new folders on t
 | File | Needed | What it is |
 |---|---|---|
 | `brand.json` | yes | every setting below |
-| `logo.svg` | yes | your mark. Shown at 38 px in the header, beside the projector title, on printed slips and as the browser tab icon. Give the `<svg>` a `role="img"` and an `aria-label`. A square viewBox works best |
+| `logo.svg` | yes | your mark. Shown 38 px tall in the header (up to 160 px wide), beside the projector title, on printed slips and as the browser tab icon. Give the `<svg>` a `role="img"` and an `aria-label`. A square mark reads best at small sizes |
 | `theme.css` | no | extra CSS loaded after the shared styles, for anything the settings don't cover |
 
 ## brand.json, key by key
@@ -50,7 +50,9 @@ Use `#rrggbb` values. Set `"scheme": "light"` for a light background or `"dark"`
 | `success` / `error` | "Open" and confirmations / "Closed", warnings and errors |
 | `rec` | the blinking "voting is open" dot |
 
-Check that `text` on `bg`, and `onAccent` on `accent`, are easy to read: a contrast ratio of 4.5:1 or more.
+Check that these pairs are easy to read, at a contrast ratio of 4.5:1 or more: `text` on `bg`, `muted` on `surface`, `onAccent` on `accent`, and `success`, `error` and `accent2Hi` on `surface`. On a dark brand that usually means light, bright values for `success`, `error` and `accent2Hi`.
+
+If you leave a key out, the app uses the default brand's value, and `npm run dev` lists what it filled in. A key it doesn't know (a typo) stops `npm run dev` and says which.
 
 ### Type and shape
 

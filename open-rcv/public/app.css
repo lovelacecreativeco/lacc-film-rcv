@@ -25,7 +25,8 @@ header.site {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
 }
 header.site a.home { display: flex; align-items: center; gap: 0.7rem; min-width: 0; color: inherit; text-decoration: none; }
-.header-logo-svg, .header-logo-svg svg { width: 38px; height: 38px; flex-shrink: 0; display: block; }
+.header-logo-svg { flex-shrink: 0; display: block; line-height: 0; }
+.header-logo-svg svg { height: 38px; width: auto; max-width: 160px; display: block; }
 .header-text { text-align: left; min-width: 0; }
 .header-title {
   font-family: var(--display); font-weight: var(--display-weight); font-size: 1.3rem;
@@ -185,3 +186,4 @@ details > summary { cursor: pointer; font-weight: 700; }
 .btn-danger-quiet:hover { background: color-mix(in srgb, var(--error) 12%, transparent); opacity: 1; }
 .badge-neutral { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
 @media (max-width: 360px) { footer.site { letter-spacing: 0.02em; } }
+h1, h2 { text-wrap: balance; }

@@ -239,3 +239,31 @@ describe("round 2 review fixes", () => {
     expect(r.text.startsWith("<svg")).toBe(true);
   });
 });
+
+describe("round 3 review fixes", () => {
+  it("F3: Open mode caps ballots per network per minute (120), so a script can't stuff a poll", async () => {
+    const pid = await makePoll({ top_n: 1 });
+    const [a] = await addEntries(pid, ["A", "B"]);
+    for (let batch = 0; batch < 6; batch++) {
+      await Promise.all(Array.from({ length: 20 }, () => new Browser("10.6.0.1").post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`)));
+    }
+    expect((await ballots(pid)).length).toBe(120);
+    const r = await new Browser("10.6.0.1").post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`);
+    expect(r.location).not.toBe(`/poll/${pid}/thanks`);
+    expect((await ballots(pid)).length).toBe(120);
+    // another network is not affected
+    const other = await new Browser("10.6.0.2").post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`);
+    expect(other.location).toBe(`/poll/${pid}/thanks`);
+  }, 60_000);
+
+  it("F1: a brand missing keys still renders, with the default brand's values filled in", async () => {
+    const { withDefaults, brandTokens } = await import("../src/brand");
+    // A stranger's brand.json with only a name and one color, and no words, fonts or copy.
+    const cfg = withDefaults({ name: "Riverside", colors: { accent: "#0a7" } });
+    expect(cfg.name).toBe("Riverside");
+    expect(cfg.colors.accent).toBe("#0a7");
+    expect(cfg.colors.bg).toBe("#F4F1EA");      // filled from the default brand
+    expect(cfg.words.entry).toBe("entry");
+    expect(() => brandTokens(cfg)).not.toThrow();
+  });
+});

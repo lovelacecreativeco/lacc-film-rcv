@@ -39,7 +39,7 @@
 .entry-meta .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.3rem; }
 
 .picks-so-far { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.25rem; }
-.pick-tag { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.7rem 0.25rem 0.3rem; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); font-size: 0.75rem; font-weight: 600; color: var(--muted); max-width: 200px; }
+.pick-tag { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.7rem 0.25rem 0.3rem; border-radius: var(--pill); background: var(--surface2); border: 1px solid var(--border); font-size: 0.75rem; font-weight: 600; color: var(--muted); max-width: 200px; }
 .pick-tag .tag-num { width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--accent2); color: #fff; font-family: var(--display); font-size: 0.95rem; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .pick-tag.first-tag .tag-num { background: var(--accent); color: var(--on-accent); }
 .pick-tag .tag-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

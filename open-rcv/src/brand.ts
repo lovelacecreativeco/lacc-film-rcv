@@ -33,12 +33,26 @@ export interface Brand {
   css: string;
 }
 
+/** Fill anything a brand leaves out from the default brand, one level deep (colors, fonts,
+ *  words...), so a missing key shows the default value instead of breaking every page. */
+export function withDefaults(cfg: unknown): BrandConfig {
+  const base = brands.open.config as unknown as Record<string, unknown>;
+  const mine = (cfg ?? {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(mine)) {
+    const d = base[k];
+    out[k] = d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object" && !Array.isArray(v)
+      ? { ...(d as object), ...(v as object) } : v;
+  }
+  return out as unknown as BrandConfig;
+}
+
 export function getBrand(key: string | undefined): Brand {
   const k = (key || "open") as keyof typeof brands;
   const b = brands[k] ?? brands.open;
   const missing = key && !brands[k] ? key : undefined;
   if (missing) console.error(`BRAND "${missing}" is not in brands/index.ts. Showing the "open" brand.`);
-  return { key: brands[k] ? k : "open", config: b.config as BrandConfig, logo: b.logo, css: b.css, missing };
+  return { key: brands[k] ? k : "open", config: withDefaults(b.config), logo: b.logo, css: b.css, missing };
 }
 
 const GRAIN = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";

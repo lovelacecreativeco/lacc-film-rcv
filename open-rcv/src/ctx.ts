@@ -10,6 +10,7 @@ export interface Bindings {
   ASSETS: Fetcher;
   BRAND?: string;
   BRAND_PREVIEW?: string;
+  OPEN_NETWORK_LIMIT?: string;
   DISPLAY_TZ?: string;
   PUBLIC_URL?: string;
   ADMIN_PASSWORD?: string;

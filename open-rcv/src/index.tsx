@@ -5,7 +5,7 @@ import { voter } from "./routes/voter";
 import { admin, screen } from "./routes/admin";
 import { errorPage } from "./views/layout";
 
-const app = new Hono<Env>();
+const app = new Hono<Env>({ strict: false });
 
 app.use("*", sessionMiddleware);
 

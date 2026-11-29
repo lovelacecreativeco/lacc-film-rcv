@@ -10,6 +10,8 @@ export default defineConfig({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
           bindings: {
+            // The tests describe the default brand, so a fork that switches BRAND keeps them green.
+            BRAND: "open",
             ADMIN_PASSWORD: "correct-horse-battery",
             SECRET_KEY: "test-secret-key-0123456789abcdef",
             TEST_MIGRATIONS: migrations,
@@ -18,5 +20,5 @@ export default defineConfig({
       };
     }),
   ],
-  test: { setupFiles: ["./test/apply-migrations.ts"] },
+  test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/apply-migrations.ts"] },
 });

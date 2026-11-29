@@ -258,7 +258,10 @@ admin.post("/polls/:id/close", async (c) => {
   if (!poll) return notFound(c);
   if (!poll.is_open) { flash(c, "This poll is already closed.", "error"); return toPoll(c, poll.id); }
   await run(c, "UPDATE poll SET is_open = 0, closed_at = ? WHERE id = ? AND is_open = 1", c.get("now"), poll.id);
-  flash(c, `Poll closed. ${c.get("brand").config.words.voters[0].toUpperCase() + c.get("brand").config.words.voters.slice(1)} already on the ballot have ${GRACE_SECONDS} seconds to send it. Check the ballot list before revealing results.`);
+  const Voters = c.get("brand").config.words.voters[0].toUpperCase() + c.get("brand").config.words.voters.slice(1);
+  flash(c, poll.require_code
+    ? `Poll closed. ${Voters} already on the ballot have ${GRACE_SECONDS} seconds to send it. Check the ballot list before revealing results.`
+    : "Poll closed. Ballots not sent yet are refused. Check the ballot list before revealing results.");
   return toPoll(c, poll.id);
 });
 
