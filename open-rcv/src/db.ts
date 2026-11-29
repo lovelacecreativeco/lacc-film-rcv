@@ -173,12 +173,12 @@ function fmt(locale: string, tz: string, opts: Intl.DateTimeFormatOptions): Intl
 }
 
 export function localTime(c: C, ms: number, opts: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" }): string {
-  return fmt("en-US", c.env.DISPLAY_TZ || "UTC", opts).format(new Date(ms));
+  return fmt("en-US", c.get("brand").config.timeZone || c.env.DISPLAY_TZ || "UTC", opts).format(new Date(ms));
 }
 
 /** "2026-11-29T14:05" in the display time zone, for one-minute buckets. */
 export function localMinute(c: C, ms: number): string {
-  const parts = fmt("en-CA", c.env.DISPLAY_TZ || "UTC", {
+  const parts = fmt("en-CA", c.get("brand").config.timeZone || c.env.DISPLAY_TZ || "UTC", {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).formatToParts(new Date(ms));
   const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";

@@ -5,6 +5,7 @@ import { GRACE_SECONDS, localTime, ordinal, type Book, type Code, type Entry, ty
 import type { BallotRow, BookSummary, ImportSource, PollSummary } from "../routes/admin";
 import { page } from "./layout";
 import { RoundsBreakdown } from "./results";
+import { article } from "../brand";
 
 const Csrf = ({ c }: { c: C }) => <input type="hidden" name="csrf_token" value={csrfToken(c)} />;
 const s = (n: number, word: string, plural = word + "s") => `${n} ${n === 1 ? word : plural}`;
@@ -139,7 +140,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
             </div>
             <div class="badges">
               <span class="badge badge-neutral">{p.require_code ? "Ballot codes" : "No codes"}</span>
-              <span class={`badge ${p.is_open ? "badge-open" : "badge-closed"}`}>{p.is_open ? "OPEN" : "CLOSED"}</span>
+              <span class={`badge ${p.is_open ? "badge-open" : p.closed_at || p.ballots ? "badge-closed" : "badge-neutral"}`}>{p.is_open ? "OPEN" : p.closed_at || p.ballots ? "CLOSED" : "DRAFT"}</span>
             </div>
           </a>
         )) : <p class="muted small">No polls yet. Create one above.</p>}
@@ -170,10 +171,13 @@ export function AdminPoll(c: C, d: AdminPollData) {
         <a href={`/poll/${poll.id}`} target="_blank" class="btn btn-ghost btn-sm">View ballot ↗</a>
       </Nav>
 
+      <nav class="section-jump" aria-label="Sections">
+        <a href="#codes">Mode</a><a href="#pin">Room check</a>{d.everOpened ? <a href="#ballots">Ballots</a> : null}<a href="#entries">{W.Entries}</a><a href="#settings">Settings</a>
+      </nav>
       <div class="card" data-live="status">
         <div class="section-label">Poll status</div>
         <div class="action-grid" style="margin-bottom:1.25rem;">
-          <span class={`badge ${poll.is_open ? "badge-open" : "badge-closed"}`}>{poll.is_open ? "Open" : "Closed"}</span>
+          <span class={`badge ${poll.is_open ? "badge-open" : d.everOpened ? "badge-closed" : "badge-neutral"}`}>{poll.is_open ? "Open" : d.everOpened ? "Closed" : "Draft: not opened yet"}</span>
           <span class="badge badge-neutral">{s(d.counted, "ballot")}</span>
           {d.voided ? <span class="badge badge-closed">{d.voided} voided</span> : null}
           {poll.is_open && poll.require_code ? <span class="badge badge-neutral">{stats.onBallot} on the ballot now</span> : null}
@@ -215,10 +219,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
           ) : d.counted > 0 && poll.results_visible ? (
             <a href={`/poll/${poll.id}/results?show=1`} target="_blank" class="btn btn-primary">Open projector reveal ↗</a>
           ) : d.counted > 0 ? (
-            <form method="post" action={`/admin/polls/${poll.id}/results/toggle`}
-              data-confirm={d.tiePlaces.length ? `Place ${d.tiePlaces.join(", ")} was decided by a tie-break. Reveal anyway?` : undefined}>
-              <Csrf c={c} /><button class="btn btn-primary">Reveal results</button>
-            </form>
+            <a href={`/poll/${poll.id}/results?show=1`} target="_blank" class="btn btn-primary">Start the reveal ↗</a>
           ) : (
             <form method="post" action={`/admin/polls/${poll.id}/open`}>
               <Csrf c={c} />
@@ -242,6 +243,12 @@ export function AdminPoll(c: C, d: AdminPollData) {
                 <Csrf c={c} /><button class="btn btn-ghost btn-sm">Hide results</button>
               </form>
             </>
+          ) : null}
+          {!poll.is_open && d.counted > 0 && !d.graceLeft && !poll.results_visible ? (
+            <form method="post" action={`/admin/polls/${poll.id}/results/toggle`}
+              data-confirm={d.tiePlaces.length ? `Place ${d.tiePlaces.join(", ")} was decided by a tie-break. Publish anyway?` : undefined}>
+              <Csrf c={c} /><button class="btn btn-ghost btn-sm">Publish results to phones</button>
+            </form>
           ) : null}
           {!poll.is_open && d.counted > 0 && !d.graceLeft ? <a href={`/admin/polls/${poll.id}/export/winners`} class="btn btn-ghost btn-sm">Winners CSV</a> : null}
           <form method="post" action={`/admin/polls/${poll.id}/screen/new`} data-confirm="Make a new screen link? The screen that is up now stops working and must be opened again. Use this if someone photographed the projector address bar.">
@@ -303,10 +310,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
         ) : poll.require_code ? (
           <div class="warn-box">Codes are required but no code book is picked. Pick one below.</div>
         ) : (
-          <p class="muted" style="font-size:0.85rem; line-height:1.55;">
-            Anyone with the link can vote once <em>per browser</em>. A private window or a second phone counts as a new voter and is not flagged;
-            a burst shows up in the per-minute strip under Ballots.{room === "none" ? " Pick a room check below to make voting from outside the room harder." : ""}
-          </p>
+          <p class="muted" style="font-size:0.85rem; line-height:1.55;">A burst of extra ballots shows up in the per-minute strip under Ballots.</p>
         )}
         {!poll.is_open ? (
           <>
@@ -388,7 +392,6 @@ export function AdminPoll(c: C, d: AdminPollData) {
       {!poll.is_open && d.counted > 0 ? (
         <div class="card">
           <div class="section-label">Results, admin only</div>
-          {d.placements[0] ? <div class="winner-banner"><div class="lbl">Winner by ranked choice</div><div class="name">{d.placements[0].label}</div></div> : null}
           <div style="margin-bottom:1.25rem;">
             {d.placements.map((p) => (
               <div class={`standing${p.place === 1 ? " first" : ""}`}>
@@ -463,7 +466,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
                 <table class="ballot-table">
                   <thead><tr><th>#</th><th>Time</th><th>Code</th><th>Phone</th><th>Picks</th><th></th></tr></thead>
                   <tbody>
-                    {(d.allBallots ? d.ballotRows : d.ballotRows.slice(0, 100)).map((r) => (
+                    {(d.allBallots ? d.ballotRows : d.ballotRows.slice(0, 25)).map((r) => (
                       <tr class={r.voided ? "voided" : ""}>
                         <td class="mono">{r.id}</td>
                         <td class="mono">{localTime(c, r.at, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</td>
@@ -482,8 +485,8 @@ export function AdminPoll(c: C, d: AdminPollData) {
                   </tbody>
                 </table>
               </div>
-              {!d.allBallots && d.ballotRows.length > 100 ? (
-                <p class="muted small" style="margin-top:0.6rem;">Showing the newest 100 of {d.ballotRows.length}. <a href={`/admin/polls/${poll.id}?all=1#ballots`}>Show all</a></p>
+              {!d.allBallots && d.ballotRows.length > 25 ? (
+                <p class="muted small" style="margin-top:0.6rem;">Showing the newest 25 of {d.ballotRows.length}. <a href={`/admin/polls/${poll.id}?all=1#ballots`}>Show all</a></p>
               ) : null}
               <a href={`/admin/polls/${poll.id}/ballots/export`} class="btn btn-ghost btn-sm" style="margin-top:0.75rem;">Export all ballots CSV</a>
             </>
@@ -521,7 +524,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
       {poll.is_open ? <div class="card muted small">Close the poll to add, import or remove {W.entries}.</div> : (
         <>
           <div class="card" id="add-entries">
-            <div class="section-label">Add {W.entry === "entry" ? "an entry" : `a ${W.entry}`}</div>
+            <div class="section-label">Add {article(W.entry)}</div>
             <form method="post" action={`/admin/polls/${poll.id}/entries/add`}>
               <Csrf c={c} />
               <div class="form-row">
@@ -541,7 +544,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
             <div class="section-label">Import {W.entries} from CSV</div>
             <p class="muted" style="font-size:0.85rem; margin-bottom:0.85rem; line-height:1.55;">
               Columns: {["title", W.creator, W.tags, W.category, W.detail1, W.detail2].map((h, i) => <>{i ? ", " : ""}<code>{h.toLowerCase()}</code></>)}.
-              Only <code>title</code> is required. Separate several {W.tags.toLowerCase()} with commas. Download the template to start.
+              Only <code>title</code> is required. Put several values in one {W.tags.toLowerCase()} cell with commas between them. Download the template to start.
             </p>
             <form method="post" action={`/admin/polls/${poll.id}/entries/upload`} enctype="multipart/form-data">
               <Csrf c={c} />
@@ -560,7 +563,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
       )}
 
       <div class="card">
-        <div class="section-label">{W.Entries} on the ballot ({d.entries.length})</div>
+        <div class="section-label" id="entries">{W.Entries} on the ballot ({d.entries.length})</div>
         {d.entries.length ? d.entries.map((e) => {
           const cat = categoryStyle(b, e.category);
           const tags = e.tags.split(",").map((t) => t.trim()).filter(Boolean);
@@ -579,7 +582,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
                   </div>
                 ) : null}
               </div>
-              {!poll.is_open ? (
+              {!poll.is_open && d.counted + d.voided === 0 ? (
                 <form method="post" action={`/admin/polls/${poll.id}/entries/${e.id}/delete`} data-confirm={`Remove "${e.title}"?`}>
                   <Csrf c={c} /><button type="submit" class="btn btn-danger btn-sm">Remove</button>
                 </form>
@@ -590,7 +593,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
       </div>
 
       <div class="card">
-        <div class="section-label">Edit poll details</div>
+        <div class="section-label" id="settings">Edit poll details</div>
         <form method="post" action={`/admin/polls/${poll.id}/rename`}>
           <Csrf c={c} />
           <div class="form-group" style="margin-bottom:0.6rem;"><label for="r-name">Poll name</label><input type="text" id="r-name" name="name" value={poll.name} required maxlength={200} /></div>
@@ -598,7 +601,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
           <div class="form-group" style="margin-bottom:0.75rem;">
             <label for="r-top">Picks per voter</label>
             <input type="number" id="r-top" name="top_n" value={String(poll.top_n)} min="1" max="20" style="max-width:100px;" />
-            <span class="muted" style="font-size:0.8rem;">Voters pick their top {s(poll.top_n, W.entry, W.entries)}. Change this before opening the poll.</span>
+            <span class="muted" style="font-size:0.8rem;">{cap(W.voters)} pick their top {s(poll.top_n, W.entry, W.entries)}. Change this before opening the poll.</span>
           </div>
           <button type="submit" class="btn btn-ghost btn-sm">Save changes</button>
         </form>
@@ -795,7 +798,10 @@ const SCREEN_CSS = `
   .pin-label { font-family: var(--mono); font-size: clamp(0.9rem, 1.5vw, 1.6rem); color: var(--muted); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
   .pin { font-family: var(--display); font-size: clamp(4rem, 11vw, 12rem); font-weight: 900; letter-spacing: 0.08em; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
   .note { font-size: clamp(0.8rem, 1vw, 1rem); color: var(--muted); margin-top: 4vh; }
-  body.closed-now .qr-box { opacity: 0.12; } body.closed-now #qr { visibility: hidden; } body.closed-now .how, body.closed-now .url { opacity: 0.35; }
+  body.closed-now .qr-frame, body.closed-now .how, body.closed-now .url, body.closed-now [data-live="pin"] { display: none; }
+  body.closed-now .screen { grid-template-columns: 1fr; text-align: center; justify-items: center; }
+  body.closed-now .live-eyebrow, body.closed-now .screen-brand { justify-content: center; }
+  .closed-msg { font-size: clamp(1.4rem, 3vw, 3.2rem); color: var(--muted); margin-top: 1vh; }
   @media (max-aspect-ratio: 1/1) {
     .screen { grid-template-columns: 1fr; text-align: center; justify-items: center; }
     .live-eyebrow, .screen-brand { justify-content: center; }
@@ -858,7 +864,7 @@ export function VotingScreen(c: C, poll: Poll, d: { pollUrl: string; shortUrl: s
           <div class="screen-brand">{raw(brand.logo)}<span>{b.name}</span></div>
           <div data-live="state" data-open={poll.is_open ? "1" : "0"} data-closed={!poll.is_open && poll.closed_at ? "1" : "0"}>
             {poll.is_open ? <div class="live-eyebrow open"><span class="rec-dot" aria-hidden="true"></span>{b.copy.openKicker}</div>
-              : poll.closed_at ? <div class="live-eyebrow closed">Voting is closed</div>
+              : poll.closed_at ? <><div class="live-eyebrow closed">Voting is closed</div><div class="closed-msg">{poll.results_visible ? "The results are in." : "Results in a moment."}</div></>
               : <div class="live-eyebrow wait">Voting opens soon</div>}
           </div>
           <div class="live-eyebrow offline">Screen offline</div>

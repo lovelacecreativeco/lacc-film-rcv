@@ -41,6 +41,9 @@ app.use("*", async (c, next) => {
 });
 
 app.route("/", voter);
+// The brand's logo is the tab icon too.
+app.get("/favicon.svg", (c) => c.body(c.get("brand").logo.trim(), 200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" }));
+app.get("/favicon.ico", (c) => c.redirect("/favicon.svg", 301));
 app.route("/admin", admin);
 app.route("/", screen);
 

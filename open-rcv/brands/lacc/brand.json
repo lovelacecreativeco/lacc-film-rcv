@@ -75,29 +75,31 @@
     }
   },
   "sampleEntries": [
-    [
-      "My Short Film",
-      "Jane Smith",
-      "Drama, Thriller",
-      "Cinema 033",
-      "Prof. Garcia",
-      "Fall 2025"
-    ],
-    [
-      "Another Story",
-      "Alex Johnson",
-      "Documentary",
-      "Cinema 002",
-      "Prof. Kim",
-      "Fall 2025"
-    ],
-    [
-      "The Final Frame",
-      "Sam Lee",
-      "Horror, Sci-Fi",
-      "Cinema 012",
-      "Prof. Patel",
-      "Spring 2026"
-    ]
-  ]
+    {
+      "title": "My Short Film",
+      "creator": "Jane Smith",
+      "tags": "Drama, Thriller",
+      "category": "Cinema 033",
+      "detail1": "Prof. Garcia",
+      "detail2": "Fall 2025"
+    },
+    {
+      "title": "Another Story",
+      "creator": "Alex Johnson",
+      "tags": "Documentary",
+      "category": "Cinema 002",
+      "detail1": "Prof. Kim",
+      "detail2": "Fall 2025"
+    },
+    {
+      "title": "The Final Frame",
+      "creator": "Sam Lee",
+      "tags": "Horror, Sci-Fi",
+      "category": "Cinema 012",
+      "detail1": "Prof. Patel",
+      "detail2": "Spring 2026"
+    }
+  ],
+  "timeZone": "America/Los_Angeles",
+  "buttonRadius": "999px"
 }

@@ -17,8 +17,12 @@ export interface BrandConfig {
     "creator" | "category" | "tags" | "detail1" | "detail2", string>;
   copy: { openKicker: string; thanksKicker: string; thanksTitle: string; footer: string };
   categories: Record<string, { label: string; color: string }>;
-  /** Example rows for the CSV template: title, creator, tags, category, detail 1, detail 2. */
-  sampleEntries?: string[][];
+  /** Example rows for the CSV template. */
+  sampleEntries?: Partial<Record<"title" | "creator" | "tags" | "category" | "detail1" | "detail2", string>>[];
+  /** IANA time zone for times on receipts and admin pages, e.g. "Europe/London". */
+  timeZone?: string;
+  /** Corner radius of buttons, badges and chips ("999px" = pills, "0px" = square). */
+  buttonRadius?: string;
 }
 
 export interface Brand {
@@ -46,7 +50,7 @@ export function brandTokens(b: BrandConfig): string {
   return `:root{--bg:${safe(c.bg)};--surface:${safe(c.surface)};--surface2:${safe(c.surface2)};--border:${safe(c.border)};` +
     `--text:${safe(c.text)};--muted:${safe(c.muted)};--control:${safe(c.control)};--accent:${safe(c.accent)};` +
     `--accent-hi:${safe(c.accentHi)};--on-accent:${safe(c.onAccent)};--accent2:${safe(c.accent2)};--accent2-hi:${safe(c.accent2Hi)};` +
-    `--success:${safe(c.success)};--error:${safe(c.error)};--rec:${safe(c.rec)};--radius:${safe(b.radius)};` +
+    `--success:${safe(c.success)};--error:${safe(c.error)};--rec:${safe(c.rec)};--radius:${safe(b.radius)};--pill:${safe(b.buttonRadius ?? "999px")};` +
     `--display:${safe(b.fonts.display)};--body:${safe(b.fonts.body)};--mono:${safe(b.fonts.mono)};` +
     `--display-case:${b.display.uppercase ? "uppercase" : "none"};--display-weight:${Number(b.display.weight) || 800};` +
     `--display-tracking:${safe(b.display.tracking)};--grain:${b.grain ? GRAIN : "none"};color-scheme:${b.scheme === "light" ? "light" : "dark"}}`;
@@ -62,3 +66,6 @@ export function categoryStyle(b: BrandConfig, raw: string): { label: string; col
   for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return { label: raw, color: `hsl(${h % 360} 55% ${b.scheme === "light" ? "38%" : "62%"})` };
 }
+
+/** "a film", "an entry". */
+export const article = (w: string) => (/^[aeiou]/i.test(w) ? "an " : "a ") + w;

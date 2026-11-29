@@ -45,7 +45,7 @@ npm run demo                        # optional: one open poll with 8 entries
 npm run dev
 ```
 
-Open http://localhost:8787 to vote and http://localhost:8787/admin to run polls. `npm test` runs the test suite.
+Open http://localhost:8787 to vote and http://localhost:8787/admin to run polls. Add `?brand=lacc` to any page to see the second brand. `npm test` runs the test suite.
 
 ## Put it online
 
@@ -71,6 +71,7 @@ npm run deploy
 Two settings matter once it's live:
 
 - **ADMIN_PASSWORD** (a secret, at least 10 characters). Until it's set, `/admin` shows a page that explains how to set it.
+- **timeZone** in your `brand.json` (for example `Europe/London`). Receipts and admin pages show times in it.
 - **PUBLIC_URL** in `wrangler.jsonc`, for example `https://vote.example.edu`. Slips and the projector QR point here. If you leave it blank, they point to the address you opened admin at.
 
 `SECRET_KEY` signs cookies. It's optional: if it isn't set, the app makes one on first run and keeps it in D1.
@@ -79,24 +80,20 @@ Want your own domain? In the Cloudflare dashboard open the Worker, then **Settin
 
 ## Make it yours in 5 minutes
 
-Everything that makes a deployment look like yours lives in one folder under `brands/`.
+Everything that makes a deployment look like yours lives in one folder under `brands/`. You don't need to edit any code.
 
 1. Copy `brands/open` to `brands/yourname`.
 2. Edit `brands/yourname/brand.json`:
-   - **Name and links:** `name`, `org`, `tagline`, `orgUrl`, `orgLinkLabel` (header and footer).
-   - **Colors:** `colors`. Pick `scheme: "light"` or `"dark"`.
-   - **Fonts:** `fonts.display`, `fonts.body` and `fonts.mono`, plus `fonts.css` for a Google Fonts link. Leave `css` empty to use system fonts.
-   - **Headlines:** `display` controls uppercase, weight and letter spacing.
-   - **Corners and texture:** `radius` (`"0px"` for square, `"12px"` for round) and `grain` (film-grain texture).
-   - **Words:** `words` says what you call things, like `film`/`films` or `song`/`songs`, `student` or `guest`, and the labels for the five optional fields (creator, category, tags, detail 1, detail 2). The ballot, admin pages and CSV headers all use these words.
-   - **Category colors:** `categories` gives a category a fixed color (for example, one per class). Others get a stable color automatically.
-   - **Copy:** `copy` has a few lines of text, such as "Your ballot is in".
-3. Replace `brands/yourname/logo.svg`. It's shown at 38 px, so a simple mark works best. Give the `<svg>` a `role="img"` and an `aria-label`.
-4. Optional: put extra CSS in `brands/yourname/theme.css`.
-5. Add one line to `brands/index.ts`: `import yourname from "./yourname";`, and add it to the `brands` object.
-6. Set `"BRAND": "yourname"` in `wrangler.jsonc`. Run `npm run dev` to check it, then push or `npm run deploy`.
+   - your name, organization and footer link,
+   - the colors (one main `accent`) and the fonts,
+   - the time zone,
+   - the words you use ("film" or "song", "student" or "guest") and labels for the five optional fields.
 
-To try a brand without editing anything, run `npx wrangler dev --var BRAND:lacc`.
+   **[brands/README.md](brands/README.md) explains every key and exactly what each color paints.**
+3. Replace `brands/yourname/logo.svg` with your mark. It's also the browser tab icon.
+4. Set `"BRAND": "yourname"` in `wrangler.jsonc`. Run `npm run dev` to check it, then push or run `npm run deploy`.
+
+New brand folders are picked up on their own. To try a brand without changing anything, open any page on your own computer with `?brand=yourname`.
 
 Two brands ship with the app:
 

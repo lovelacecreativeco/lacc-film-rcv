@@ -204,3 +204,38 @@ describe("round 1 review fixes, part 2", () => {
     expect(r.text).toContain("Night Bus");
   });
 });
+
+describe("round 2 review fixes", () => {
+  it("F2: the organizer can run the reveal before results are public; phones still can't see them", async () => {
+    const { adminBrowser } = await import("./helpers");
+    const pid = await makePoll();
+    const [a] = await addEntries(pid, ["Alpha", "Beta"]);
+    await new Browser("10.8.0.1").post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`);
+    await DB.prepare("UPDATE poll SET is_open = 0, closed_at = ? WHERE id = ?").bind(Date.now() - 1000, pid).run();
+    const phone = new Browser("10.8.0.2");
+    expect((await phone.get(`/poll/${pid}/results?show=1`)).text).not.toContain("Who takes");
+    expect((await phone.get(`/poll/${pid}/results`)).text).not.toContain("Alpha");
+    const adm = await adminBrowser();
+    const show = await adm.get(`/poll/${pid}/results?show=1`);
+    expect(show.text).toContain("Alpha");
+    expect(show.text).toContain("Publish results to phones");
+    const tok = /name="csrf_token" value="([^"]+)"/.exec(show.text)![1];
+    const pub = await adm.post(`/admin/polls/${pid}/results/toggle`, { csrf_token: tok, back: "reveal" });
+    expect(pub.location).toBe(`/poll/${pid}/results?show=1&all=1`);
+    expect((await phone.get(`/poll/${pid}/results`)).text).toContain("Alpha");
+  });
+
+  it("F7: /poll/:id/state tells waiting pages when voting opens or results are published", async () => {
+    const pid = await makePoll({ is_open: 0 });
+    const v = new Browser();
+    expect(JSON.parse((await v.get(`/poll/${pid}/state`)).text)).toEqual({ open: false, results: false });
+    await DB.prepare("UPDATE poll SET results_visible = 1 WHERE id = ?").bind(pid).run();
+    expect(JSON.parse((await v.get(`/poll/${pid}/state`)).text)).toEqual({ open: false, results: true });
+  });
+
+  it("F11: the brand logo is the favicon", async () => {
+    const r = await new Browser().get("/favicon.svg");
+    expect(r.res.headers.get("content-type")).toContain("image/svg+xml");
+    expect(r.text.startsWith("<svg")).toBe(true);
+  });
+});

@@ -50,8 +50,9 @@ export function RoundsBreakdown({ placements, place, base }: { placements: Shown
                   <div class="bar-row">
                     <div class="bar-label" title={row.title}>{row.title}{row.out ? <span class="elim-tag">OUT</span> : null}</div>
                     <div class="bar-track">
-                      <div class={`bar-fill${row.win ? " winner-bar" : row.out ? " elim-bar" : ""}`} style={`width:${pct}%`}>{pct > 8 ? `${pct}%` : ""}</div>
+                      <div class={`bar-fill${row.win ? " winner-bar" : row.out ? " elim-bar" : ""}`} style={`width:${pct}%`}></div>
                     </div>
+                    <div class="bar-pct">{pct}%</div>
                     <div class="bar-count">{row.count}</div>
                   </div>
                 );
@@ -60,6 +61,7 @@ export function RoundsBreakdown({ placements, place, base }: { placements: Shown
                 <div class="bar-row" style="opacity:0.5;">
                   <div class="bar-label">Exhausted ballots</div>
                   <div class="bar-track"></div>
+                  <div class="bar-pct"></div>
                   <div class="bar-count">{rd.exhausted}</div>
                 </div>
               ) : null}
@@ -89,7 +91,6 @@ export function ResultsPage(c: C, poll: Poll, placements: ShownPlacement[], ball
             {placements.map((p) => (
               <div class={`standing-row place-${p.place}`}>
                 <div class="standing-medal">{p.place}</div>
-                <div class="standing-place">{ordinal(p.place)} place</div>
                 <div style="min-width:0;">
                   <div class="standing-title">{p.label}</div>
                   {p.creator ? <div class="standing-creator">{p.creator}</div> : null}
@@ -136,11 +137,13 @@ const SHOW_CSS = `
   @keyframes winner { 0% { opacity: 0; transform: scale(0.94); letter-spacing: 0.06em; } 100% { opacity: 1; transform: none; } }
   .hint { text-align: center; color: var(--muted); font-size: clamp(0.8rem, 1vw, 1rem); margin-top: 1.5vh; transition: opacity 0.6s ease; }
   .hint.gone { opacity: 0; }
+  .publish { display: flex; gap: 0.8rem; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 1.2vh; color: var(--muted); font-size: 0.85rem; opacity: 0; transition: opacity 0.6s ease; }
+  .publish.ready { opacity: 1; }
   .hint kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.4rem; font-family: var(--mono); }
-  @media (max-aspect-ratio: 3/4) { .stage { justify-content: flex-start; } }
+  @media (max-aspect-ratio: 3/4) { .stage { justify-content: flex-end; } }
   @media (prefers-reduced-motion: reduce) { .place .t, .place .s, .place .n, .hidden-bar { transition: none; transform: none; } .place.first.on .t { animation: none; } }`;
 
-export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ballots: number) {
+export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ballots: number, opts: { preview?: boolean; csrf?: string; all?: boolean } = {}) {
   const brand = c.get("brand");
   return page(c, {
     title: `${poll.name} results`, bodyClass: "compact show", chrome: false,
@@ -154,7 +157,7 @@ export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ball
       </div>
       {placements.length ? (
         <>
-          <div class="stage" id="stage">
+          <div class="stage" id="stage" data-all={opts.all ? "1" : "0"}>
             {placements.map((p) => (
               <div class={`place${p.place === 1 ? " first" : ""}`} data-place={String(p.place)}>
                 <div class="n">{p.place}</div>
@@ -167,6 +170,13 @@ export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ball
             ))}
           </div>
           <div class="hint" id="hint">Press <kbd>Space</kbd> or click to reveal the next place, from last to first. <kbd>Backspace</kbd> goes back.</div>
+          {opts.preview ? (
+            <form method="post" action={`/admin/polls/${poll.id}/results/toggle`} class="publish" id="publish">
+              <input type="hidden" name="csrf_token" value={opts.csrf} /><input type="hidden" name="back" value="reveal" />
+              <span>Only you can see this. Phones still say results are coming.</span>
+              <button class="btn btn-ghost btn-sm">Publish results to phones</button>
+            </form>
+          ) : null}
         </>
       ) : <p class="hint">No ballots were counted.</p>}
     </>

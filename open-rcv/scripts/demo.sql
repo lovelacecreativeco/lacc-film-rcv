@@ -5,7 +5,7 @@ VALUES ('Spring Showcase 2026', 'Rank your favorites. You can pick up to five.',
 INSERT INTO entry (poll_id, title, creator, category, tags, detail1, detail2, sort_order, created_at) VALUES
  (last_insert_rowid(), 'Night Bus to Echo Park', 'Rosa Diaz', 'Fiction', 'Drama', '', '', 1, 0);
 INSERT INTO entry (poll_id, title, creator, category, tags, detail1, detail2, sort_order, created_at)
- SELECT id, 'The Sound of Tiles', 'Omar Haddad', 'Documentary', 'Documentary', '', '', 2, 0 FROM poll WHERE name = 'Spring Showcase 2026';
+ SELECT id, 'The Sound of Tiles', 'Omar Haddad', 'Documentary', 'Music, Portrait', '', '', 2, 0 FROM poll WHERE name = 'Spring Showcase 2026';
 INSERT INTO entry (poll_id, title, creator, category, tags, detail1, detail2, sort_order, created_at)
  SELECT id, 'Paper Moon, Paper Sun', 'Mei Tanaka', 'Animation', 'Comedy, Romance', '', '', 3, 0 FROM poll WHERE name = 'Spring Showcase 2026';
 INSERT INTO entry (poll_id, title, creator, category, tags, detail1, detail2, sort_order, created_at)

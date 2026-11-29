@@ -58,29 +58,31 @@
   },
   "categories": {},
   "sampleEntries": [
-    [
-      "Night Bus",
-      "Rosa Diaz",
-      "Short, Drama",
-      "Fiction",
-      "",
-      "Round 1"
-    ],
-    [
-      "Sound of Tiles",
-      "Omar Haddad",
-      "Documentary",
-      "Nonfiction",
-      "",
-      "Round 1"
-    ],
-    [
-      "Paper Moon Pitch",
-      "Team Lark",
-      "Pitch",
-      "Startups",
-      "",
-      "Final"
-    ]
-  ]
+    {
+      "title": "Night Bus",
+      "creator": "Rosa Diaz",
+      "tags": "Short, Drama",
+      "category": "Fiction",
+      "detail1": "",
+      "detail2": "Round 1"
+    },
+    {
+      "title": "Sound of Tiles",
+      "creator": "Omar Haddad",
+      "tags": "Documentary",
+      "category": "Nonfiction",
+      "detail1": "",
+      "detail2": "Round 1"
+    },
+    {
+      "title": "Paper Moon Pitch",
+      "creator": "Team Lark",
+      "tags": "Pitch",
+      "category": "Startups",
+      "detail1": "",
+      "detail2": "Final"
+    }
+  ],
+  "timeZone": "America/Los_Angeles",
+  "buttonRadius": "0px"
 }

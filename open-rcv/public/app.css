@@ -1,7 +1,7 @@
 /* Shared styles. Every color, font and corner comes from the brand tokens
    (brands/<name>/brand.json), injected as CSS custom properties on :root. */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root { --pill: 999px; }
+
 
 body {
   display: flex; flex-direction: column; min-height: 100dvh;

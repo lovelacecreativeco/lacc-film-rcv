@@ -16,6 +16,7 @@ import {
 import { clearLockouts, doorCodeLive, loginBlocked, newPin, noteWrongLogin, scanToken, SCAN_STEP } from "../guards";
 import { AdminBook, AdminBooks, AdminHome, AdminLogin, AdminPoll, AdminSetup, PrintSlips, VotingScreen } from "../views/admin";
 import { errorPage } from "../views/layout";
+import { article } from "../brand";
 
 export const admin = new Hono<Env>();
 export const screen = new Hono<Env>();
@@ -34,7 +35,7 @@ async function adminEpoch(c: C): Promise<string> {
   const row = await first<{ value: string }>(c, "SELECT value FROM settings WHERE key = 'admin_epoch'");
   return row?.value ?? "0";
 }
-async function adminSessionOk(c: C): Promise<boolean> {
+export async function adminSessionOk(c: C): Promise<boolean> {
   const s = sess(c);
   if (!s.admin || typeof s.adminAt !== "number" || c.get("now") - s.adminAt > ADMIN_SESSION_S * 1000) return false;
   return s.adminFp === (await adminFingerprint(c)) && s.adminEpoch === (await adminEpoch(c));
@@ -144,20 +145,20 @@ const toPoll = (c: C, id: number, hash = "") => c.redirect(`/admin/polls/${id}${
 async function refuseWithBallots(c: C, poll: Poll, what: string) {
   const n = await count(c, "SELECT COUNT(*) AS n FROM ballot WHERE poll_id = ?", poll.id);
   if (!n) return null;
-  flash(c, `This poll has ${n} ballot(s), so ${what} would change the count. Clear the ballots first (Danger zone) if you really mean to.`, "error");
+  flash(c, `This poll has ${n} ${n === 1 ? "ballot" : "ballots"}, so ${what} would change the count. Clear the ballots first (Danger zone) if you really mean to.`, "error");
   return toPoll(c, poll.id);
 }
 
-function refuseWhileOpen(c: C, poll: Poll, what: string) {
+function refuseWhileOpen(c: C, poll: Poll, what: string, why?: string) {
   if (!poll.is_open) return null;
-  flash(c, `Close the poll before ${what}. Changing it mid-vote gives ${c.get("brand").config.words.voters} different ballots.`, "error");
+  flash(c, `Close the poll before ${what}. ${why ?? `Changing it mid-vote gives ${c.get("brand").config.words.voters} different ballots.`}`, "error");
   return toPoll(c, poll.id);
 }
 
 admin.post("/polls/:id/delete", async (c) => {
   const poll = await loadPoll(c);
   if (!poll) return notFound(c);
-  const stop = refuseWhileOpen(c, poll, "deleting it");
+  const stop = refuseWhileOpen(c, poll, "deleting it", "Then nobody is halfway through a ballot.");
   if (stop) return stop;
   await db(c).batch([
     db(c).prepare("DELETE FROM ballot WHERE poll_id = ?").bind(poll.id),
@@ -271,7 +272,8 @@ admin.post("/polls/:id/results/toggle", async (c) => {
     return toPoll(c, poll.id);
   }
   await run(c, "UPDATE poll SET results_visible = ? WHERE id = ?", poll.results_visible ? 0 : 1, poll.id);
-  flash(c, `Results are now ${poll.results_visible ? "hidden" : "visible"}. Public link: /poll/${poll.id}/results`);
+  if (c.get("form").back === "reveal" && !poll.results_visible) return c.redirect(`/poll/${poll.id}/results?show=1&all=1`);
+  flash(c, poll.results_visible ? "Results are hidden from phones again." : `Results are on every phone now: /poll/${poll.id}/results`);
   return toPoll(c, poll.id);
 });
 
@@ -704,7 +706,7 @@ admin.post("/polls/:id/entries/:eid/delete", async (c) => {
   if (!poll) return notFound(c);
   const stop = refuseWhileOpen(c, poll, `removing ${c.get("brand").config.words.entries}`);
   if (stop) return stop;
-  const stop2 = await refuseWithBallots(c, poll, `removing a ${c.get("brand").config.words.entry}`);
+  const stop2 = await refuseWithBallots(c, poll, `removing ${article(c.get("brand").config.words.entry)}`);
   if (stop2) return stop2;
   const e = await first<Entry>(c, "SELECT * FROM entry WHERE id = ? AND poll_id = ?", intParam(c.req.param("eid")), poll.id);
   if (!e) return errorPage(c, "Page not found", "That entry doesn't exist.");
@@ -744,7 +746,8 @@ admin.post("/polls/:id/entries/upload", async (c) => {
 
 admin.get("/entries/template", (c) => {
   // Example rows come from the brand (brand.json "sampleEntries"), in the brand's column order.
-  const rows: unknown[][] = [csvHeaders(c), ...(c.get("brand").config.sampleEntries ?? [])];
+  const keys = ["title", "creator", "tags", "category", "detail1", "detail2"] as const;
+  const rows: unknown[][] = [csvHeaders(c), ...(c.get("brand").config.sampleEntries ?? []).map((e) => keys.map((k) => e[k] ?? ""))];
   return csvResponse(c, toCsv(rows), `${c.get("brand").config.words.entries.replace(/\W/g, "")}_template.csv`);
 });
 

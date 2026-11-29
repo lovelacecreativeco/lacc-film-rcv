@@ -6,13 +6,14 @@ import { csrfToken, deviceId, flash, isHttps, sess, touch, type Env, type C } fr
 import { UUID_RE, uuid } from "../crypto";
 import {
   all, codeUse, computeResults, count, db, entryLabels, findCode, first, getPoll, inGrace, localTime,
-  normalizeCode, pollEntries, run, type Code, type Entry, type Poll,
+  normalizeCode, pollEntries, run, stillCounting, type Code, type Entry, type Poll,
 } from "../db";
 import {
   acceptPin, codeGuessingBlocked, codeSessionBlocked, markInRoom, noteWrongCode, pinOk, receiptFor, rememberReceipt,
   roomOk, scanNonce, scanOk, scanTokenValid, tooManyWrong, useDoorCode,
 } from "../guards";
 import { validateRanking } from "../tally";
+import { adminSessionOk } from "./admin";
 import { errorPage, jsonScript, page } from "../views/layout";
 import { ResultsPage, ResultsShow } from "../views/results";
 
@@ -43,8 +44,9 @@ const intParam = (v: string | undefined) => (/^\d{1,9}$/.test(v ?? "") ? Number(
 
 export function closedPage(c: C, poll: Poll | null) {
   const closedAt = poll?.closed_at && !poll.is_open ? localTime(c, poll.closed_at) : null;
+  const watch = poll ? { scripts: <script src="/watch.js" defer data-poll={String(poll.id)} data-open={poll.is_open ? "1" : "0"} data-results={poll.results_visible && !poll.is_open ? "1" : "0"}></script> } : {};
   if (poll?.is_open) {
-    return page(c, { title: title(c, poll.name), bodyClass: "compact" }, (
+    return page(c, { title: title(c, poll.name), bodyClass: "compact", ...watch }, (
       <div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
         <h2 style="font-size:2.2rem; margin-bottom:0.5rem;">Voting is still open</h2>
         <p class="muted" style="max-width:380px; margin:0 auto 1.25rem; line-height:1.6;">
@@ -54,7 +56,7 @@ export function closedPage(c: C, poll: Poll | null) {
       </div>
     ));
   }
-  return page(c, { title: title(c, poll?.name ?? "Closed"), bodyClass: "compact" }, (
+  return page(c, { title: title(c, poll?.name ?? "Closed"), bodyClass: "compact", ...watch }, (
     <div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
       <h2 style="font-size:2.2rem; margin-bottom:0.5rem;">{closedAt ? "Voting has closed" : "Voting isn't open yet"}</h2>
       <p class="muted" style="max-width:380px; margin:0 auto; line-height:1.6;">
@@ -71,7 +73,10 @@ export function closedPage(c: C, poll: Poll | null) {
 async function thankYou(c: C, poll: Poll, receipt: ReturnType<typeof receiptFor>) {
   const b = c.get("brand").config;
   const labels = receipt ? entryLabels(await pollEntries(c, poll.id)) : new Map<number, string>();
-  return page(c, { title: title(c, "Ballot in"), bodyClass: "compact" }, (
+  return page(c, {
+    title: title(c, "Ballot in"), bodyClass: "compact",
+    scripts: <script src="/watch.js" defer data-poll={String(poll.id)} data-open={poll.is_open ? "1" : "0"} data-results={poll.results_visible && !poll.is_open ? "1" : "0"} data-thanks="1"></script>,
+  }, (
     <div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
       <div style="width:3.25rem; height:3.25rem; border-radius:50%; background:var(--accent); color:var(--on-accent); font-size:1.6rem; font-weight:900; line-height:3.25rem; margin:0 auto 1rem;" aria-hidden="true">&#10003;</div>
       <div class="eyebrow" style="margin-bottom:0.6rem;">{b.copy.thanksKicker}</div>
@@ -79,6 +84,7 @@ async function thankYou(c: C, poll: Poll, receipt: ReturnType<typeof receiptFor>
       <p class="muted" style="max-width:400px; margin:0 auto; line-height:1.6;">
         It counts for <strong style="color:var(--text)">{poll.name}</strong>. Results are revealed after voting closes.
       </p>
+      <div id="watch-slot"></div>
       {receipt ? (
         <div style="margin:1.5rem auto 0; max-width:360px; text-align:left; border:1px solid var(--border); border-radius:var(--radius); padding:0.85rem 1rem; background:var(--bg);">
           <div class="section-label" style="margin-bottom:0.5rem;">Your receipt</div>
@@ -144,7 +150,7 @@ voter.get("/poll/:id", async (c) => {
   const votedHere = !!(token && (await first(c, "SELECT id FROM ballot WHERE poll_id = ? AND voter_token = ?", pollId, token)));
   if (votedHere && !poll.require_code && receiptFor(c, pollId)) return thankYou(c, poll, receiptFor(c, pollId));
 
-  let code = "", codeError: string | null = null, pinError: string | null = null;
+  let code = "", codeError: string | null = null, pinError: string | null = null, typedCode = "";
   if (poll.require_code) {
     code = normalizeCode(q("code"));
     if (code) {
@@ -157,6 +163,7 @@ voter.get("/poll/:id", async (c) => {
         codeError = await tooManyWrong(c);
         code = "";
       } else if (!bc) {
+        typedCode = code;
         await noteWrongCode(c, pollId);
         codeError = "That code isn't valid for this poll. Check it against your slip.";
         code = "";
@@ -215,13 +222,13 @@ voter.get("/poll/:id", async (c) => {
   const entries = await pollEntries(c, pollId);
   return ballotPage(c, poll, entries, {
     alreadyVoted: votedHere && !poll.require_code, votedHere, code, codeError,
-    needPin: !pinOk(c, poll), pinError, needScan, doorError, scanError: q("scan") === "expired",
+    needPin: !pinOk(c, poll), pinError, needScan, doorError, scanError: q("scan") === "expired", typedCode,
   });
 });
 
 interface BallotState {
   alreadyVoted: boolean; votedHere: boolean; code: string; codeError: string | null;
-  needPin: boolean; pinError: string | null; needScan: boolean; doorError: string | null; scanError: boolean;
+  needPin: boolean; pinError: string | null; needScan: boolean; doorError: string | null; scanError: boolean; typedCode?: string;
 }
 
 /** Fields that are the same on every entry (e.g. one semester). Hidden on the ballot. */
@@ -287,7 +294,7 @@ function ballotPage(c: C, poll: Poll, entries: Entry[], st: BallotState) {
             <>
               <label for="code-input" style="display:block; margin-bottom:0.3rem;">Ballot code</label>
               <input type="text" name="code" id="code-input" inputmode="text" autocapitalize="characters" spellcheck={false}
-                maxlength={12} placeholder="ABC 123" required autofocus class="big-input" />
+                maxlength={12} placeholder="ABC 123" required autofocus class="big-input" value={st.typedCode || undefined} />
             </>
           ) : st.code ? <input type="hidden" name="code" value={st.code} /> : null}
           {st.needPin ? (
@@ -448,17 +455,27 @@ const slip = async (c: C) => {
 voter.get("/v", slip);
 voter.get("/v/:code", slip);
 
+// Small JSON for pages that wait (thank-you, not open yet): they reload when this changes.
+voter.get("/poll/:id/state", async (c) => {
+  const poll = await getPoll(c, intParam(c.req.param("id")));
+  if (!poll) return c.json({ error: "not found" }, 404);
+  c.header("Cache-Control", "no-store");
+  return c.json({ open: !!poll.is_open, results: !!poll.results_visible && !poll.is_open });
+});
+
 // ── Results ──────────────────────────────────────────────────────────────────
 voter.get("/poll/:id/results", async (c) => {
   const pollId = intParam(c.req.param("id"));
   const poll = Number.isNaN(pollId) ? null : await getPoll(c, pollId);
   if (!poll) return errorPage(c, "Page not found", "Check the link, or ask the organizer.");
-  // Never show a live tally: results are public only once the poll is closed.
-  if (poll.is_open || !poll.results_visible) return closedPage(c, poll);
+  // Never show a live tally: results are public only once the poll is closed. The organizer may
+  // run the projector reveal before publishing, so phones don't show the winner ahead of the room.
+  const preview = !!c.req.query("show") && !poll.is_open && !poll.results_visible && !stillCounting(poll, c.get("now")) && (await adminSessionOk(c));
+  if (!preview && (poll.is_open || !poll.results_visible)) return closedPage(c, poll);
   const entries = await pollEntries(c, pollId);
   const placements = await computeResults(c, poll, entries);
   const ballots = await count(c, "SELECT COUNT(*) AS n FROM ballot WHERE poll_id = ? AND voided = 0", pollId);
-  if (c.req.query("show")) return ResultsShow(c, poll, placements, ballots);
+  if (c.req.query("show")) return ResultsShow(c, poll, placements, ballots, { preview, csrf: preview ? csrfToken(c) : "", all: c.req.query("all") === "1" });
   const place = Math.min(5, Math.max(1, parseInt(c.req.query("place") ?? "1", 10) || 1));
   return ResultsPage(c, poll, placements, ballots, entries.length, place);
 });
