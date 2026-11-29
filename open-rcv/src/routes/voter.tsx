@@ -29,6 +29,17 @@ const intParam = (v: string | undefined) => (/^\d{1,9}$/.test(v ?? "") ? Number(
 
 export function closedPage(c: C, poll: Poll | null) {
   const closedAt = poll?.closed_at && !poll.is_open ? localTime(c, poll.closed_at) : null;
+  if (poll?.is_open) {
+    return page(c, { title: title(c, poll.name), bodyClass: "compact" }, (
+      <div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
+        <h2 style="font-size:2.2rem; margin-bottom:0.5rem;">Voting is still open</h2>
+        <p class="muted" style="max-width:380px; margin:0 auto 1.25rem; line-height:1.6;">
+          Results for <strong style="color:var(--text)">{poll.name}</strong> come after voting closes and the {c.get("brand").config.words.organizer} reveals them.
+        </p>
+        <a class="btn btn-primary" href={`/poll/${poll.id}`}>Go to the ballot</a>
+      </div>
+    ));
+  }
   return page(c, { title: title(c, poll?.name ?? "Closed"), bodyClass: "compact" }, (
     <div class="card" style="text-align:center; padding:2.5rem 1.5rem;">
       <h2 style="font-size:2.2rem; margin-bottom:0.5rem;">{closedAt ? "Voting has closed" : "Voting isn't open yet"}</h2>

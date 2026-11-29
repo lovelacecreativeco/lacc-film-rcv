@@ -340,6 +340,17 @@ admin.post("/polls/:id/room", async (c) => {
   return toPoll(c, poll.id, "#pin");
 });
 
+// The Flask app's on/off switch for the room PIN, kept for old forms and scripts.
+admin.post("/polls/:id/pin", async (c) => {
+  const poll = await loadPoll(c);
+  if (!poll) return notFound(c);
+  const stop = refuseWhileOpen(c, poll, "turning the room PIN on or off");
+  if (stop) return stop;
+  await run(c, "UPDATE poll SET require_pin = ?, require_scan = 0 WHERE id = ?", poll.require_pin ? 0 : 1, poll.id);
+  flash(c, poll.require_pin ? "Room PIN off." : "Room PIN on. A new PIN is made each time you open the poll; it shows on the voting screen.");
+  return toPoll(c, poll.id, "#pin");
+});
+
 admin.post("/polls/:id/door/new", async (c) => {
   const poll = await loadPoll(c);
   if (!poll) return notFound(c);

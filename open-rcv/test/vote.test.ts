@@ -101,3 +101,26 @@ describe("guarded voting (ballot codes)", () => {
     expect(r.location).toBe(`/poll/${pid}/thanks`);
   });
 });
+
+describe("gaps the port audit found", () => {
+  it("results of an open poll say voting is still open, not 'isn't open yet'", async () => {
+    const pid = await makePoll();
+    await addEntries(pid, ["A"]);
+    const r = await new Browser().get(`/poll/${pid}/results`);
+    expect(r.text).toContain("Voting is still open");
+    expect(r.text).not.toContain("open yet");
+  });
+});
+
+describe("room PIN switch (Flask path kept)", () => {
+  it("POST /pin turns the room PIN on and off while closed", async () => {
+    const { adminBrowser } = await import("./helpers");
+    const c = await adminBrowser();
+    const pid = await makePoll({ is_open: 0 });
+    const tok = await c.csrf(`/admin/polls/${pid}`);
+    await c.post(`/admin/polls/${pid}/pin`, { csrf_token: tok });
+    expect((await DB.prepare("SELECT require_pin FROM poll WHERE id = ?").bind(pid).first<any>()).require_pin).toBe(1);
+    await c.post(`/admin/polls/${pid}/pin`, { csrf_token: tok });
+    expect((await DB.prepare("SELECT require_pin FROM poll WHERE id = ?").bind(pid).first<any>()).require_pin).toBe(0);
+  });
+});
