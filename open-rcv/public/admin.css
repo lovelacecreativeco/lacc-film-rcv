@@ -74,3 +74,6 @@ label.check input { width: auto; accent-color: var(--accent); }
 .poll-card .meta { font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
 .poll-card .badges { display: flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end; }
 .public-box { margin-top: 1rem; padding: 0.75rem 1rem; background: var(--bg); border-radius: var(--radius); border: 1px solid var(--accent2); }
+.quiet-actions { margin-top: 0.75rem; }
+.mode-opt { display: flex; flex-direction: column; justify-content: flex-start; }
+@media (max-width: 480px) { .form-row > .form-group { flex-basis: 100%; max-width: none !important; } }

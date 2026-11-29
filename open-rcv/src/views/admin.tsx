@@ -88,7 +88,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
           <div class="form-row">
             <div class="form-group" style="flex:2;">
               <label for="name">Poll name *</label>
-              <input type="text" name="name" id="name" placeholder="e.g. Spring showcase" required maxlength={200} />
+              <input type="text" name="name" id="name" placeholder="Spring showcase" required maxlength={200} />
             </div>
             <div class="form-group" style="max-width:110px;">
               <label for="top_n">Picks</label>
@@ -97,7 +97,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
           </div>
           <fieldset class="mode-pick">
             <legend>Voting mode</legend>
-            <label class="mode-card"><input type="radio" name="require_code" value="0" required />
+            <label class="mode-card"><input type="radio" name="require_code" value="0" required checked />
               <span><strong>Open</strong>{cap(W.voters)} scan the QR on the screen. No slips. A private window or a second phone can vote again, and it isn't flagged. Fine for a class or a meetup.</span></label>
             <label class="mode-card"><input type="radio" name="require_code" value="1" required />
               <span><strong>Guarded</strong>Each voter needs a printed one-time ballot code. Use it for the big event, or wherever cheating is likely.</span></label>
@@ -112,9 +112,9 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
           <div class="form-group" style="margin:0 0 0.75rem; max-width:420px;">
             <label for="room">Room check</label>
             <select name="room" id="room">
-              <option value="scan" selected>Scan the screen: QR changes every 20 s, a shared link stops working within a minute</option>
-              <option value="pin">Room PIN: 4 digits on the screen</option>
-              <option value="none">None: anyone with the link</option>
+              <option value="scan" selected>Scan the screen (QR changes every 20 s)</option>
+              <option value="pin">Room PIN (4 digits on the screen)</option>
+              <option value="none">None (anyone with the link)</option>
             </select>
           </div>
           <label class="check"><input type="checkbox" name="shuffle" value="1" checked />Show {W.entries} in a random order on each ballot, so nothing wins by being first</label>
@@ -135,7 +135,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
               <div class="meta">{s(p.entries, W.entry, W.entries)} · {s(p.ballots, "ballot")} · created {localTime(c, p.created_at, { month: "short", day: "numeric", year: "numeric" })}</div>
             </div>
             <div class="badges">
-              <span class="badge badge-accent">{p.require_code ? "Guarded" : "Open voting"}</span>
+              <span class="badge badge-neutral">{p.require_code ? "Guarded" : "Open mode"}</span>
               <span class={`badge ${p.is_open ? "badge-open" : "badge-closed"}`}>{p.is_open ? "OPEN" : "CLOSED"}</span>
             </div>
           </a>
@@ -171,11 +171,11 @@ export function AdminPoll(c: C, d: AdminPollData) {
         <div class="section-label">Poll status</div>
         <div class="action-grid" style="margin-bottom:1.25rem;">
           <span class={`badge ${poll.is_open ? "badge-open" : "badge-closed"}`}>{poll.is_open ? "Open" : "Closed"}</span>
-          <span class="badge badge-accent">{s(d.counted, "ballot")}</span>
+          <span class="badge badge-neutral">{s(d.counted, "ballot")}</span>
           {d.voided ? <span class="badge badge-closed">{d.voided} voided</span> : null}
-          {poll.is_open && poll.require_code ? <span class="badge badge-accent">{stats.onBallot} on the ballot now</span> : null}
-          <span class="badge badge-accent">{poll.require_code ? "Guarded: ballot codes" : "Open voting"}{poll.require_scan ? " + scan the screen" : poll.require_pin ? " + room PIN" : ""}</span>
-          <span class="badge badge-accent">{s(d.entries.length, W.entry, W.entries)}</span>
+          {poll.is_open && poll.require_code ? <span class="badge badge-neutral">{stats.onBallot} on the ballot now</span> : null}
+          <span class="badge badge-neutral">Mode: {poll.require_code ? "guarded, ballot codes" : "open"}{poll.require_scan ? " + scan the screen" : poll.require_pin ? " + room PIN" : ""}</span>
+          <span class="badge badge-neutral">{s(d.entries.length, W.entry, W.entries)}</span>
           <span class="muted" style="font-size:0.8rem;">Ballot link: <code>/poll/{poll.id}</code></span>
         </div>
         {poll.wrong_codes ? (
@@ -197,53 +197,62 @@ export function AdminPoll(c: C, d: AdminPollData) {
             <li><span class="box">{poll.require_code ? 4 : 2}</span><span class="t">Put the voting screen on the projector, then open the poll</span></li>
           </ul>
         ) : null}
+        {/* One primary action per state: open poll, the voting screen; closed with results, the reveal. */}
         <div class="action-grid">
-          <a href={`/admin/polls/${poll.id}/show`} target="_blank" class={`btn ${poll.is_open ? "btn-primary" : "btn-secondary"}`}>Show voting screen ↗</a>
+          {poll.is_open ? (
+            <>
+              <a href={`/admin/polls/${poll.id}/show`} target="_blank" class="btn btn-primary">Show voting screen ↗</a>
+              <form method="post" action={`/admin/polls/${poll.id}/close`}
+                data-confirm={`Close voting now?${poll.require_code && stats.onBallot ? ` ${stats.onBallot} voter(s) have the ballot open; they get ${GRACE_SECONDS} seconds to send it.` : ""}`}>
+                <Csrf c={c} /><button class="btn btn-danger-quiet btn-sm">Close poll</button>
+              </form>
+            </>
+          ) : d.counted > 0 && d.graceLeft ? (
+            <span class="badge badge-neutral">Still counting: late ballots for {d.graceLeft} more seconds. Reload to reveal.</span>
+          ) : d.counted > 0 && poll.results_visible ? (
+            <a href={`/poll/${poll.id}/results?show=1`} target="_blank" class="btn btn-primary">Open projector reveal ↗</a>
+          ) : d.counted > 0 ? (
+            <form method="post" action={`/admin/polls/${poll.id}/results/toggle`}
+              data-confirm={d.tiePlaces.length ? `Place ${d.tiePlaces.join(", ")} was decided by a tie-break. Reveal anyway?` : undefined}>
+              <Csrf c={c} /><button class="btn btn-primary">Reveal results</button>
+            </form>
+          ) : (
+            <form method="post" action={`/admin/polls/${poll.id}/open`}>
+              <Csrf c={c} />
+              <button class="btn btn-primary" disabled={!canOpen} title={canOpen ? undefined : `Add ${W.entries}${poll.require_code ? " and ballot codes" : ""} first`}>
+                {d.everOpened ? "Reopen poll" : "Open poll"}
+              </button>
+            </form>
+          )}
+        </div>
+        <div class="action-grid quiet-actions">
+          {!poll.is_open ? <a href={`/admin/polls/${poll.id}/show`} target="_blank" class="btn btn-ghost btn-sm">Voting screen ↗</a> : null}
+          {!poll.is_open && (d.counted > 0 || d.everOpened) && !(d.counted === 0) ? (
+            <form method="post" action={`/admin/polls/${poll.id}/open`}>
+              <Csrf c={c} /><button class="btn btn-ghost btn-sm" disabled={!canOpen}>Reopen poll</button>
+            </form>
+          ) : null}
+          {!poll.is_open && d.counted > 0 && !d.graceLeft && poll.results_visible ? (
+            <>
+              <a href={`/poll/${poll.id}/results`} target="_blank" class="btn btn-ghost btn-sm">Phone results page ↗</a>
+              <form method="post" action={`/admin/polls/${poll.id}/results/toggle`}>
+                <Csrf c={c} /><button class="btn btn-ghost btn-sm">Hide results</button>
+              </form>
+            </>
+          ) : null}
+          {!poll.is_open && d.counted > 0 && !d.graceLeft ? <a href={`/admin/polls/${poll.id}/export/winners`} class="btn btn-ghost btn-sm">Winners CSV</a> : null}
           <form method="post" action={`/admin/polls/${poll.id}/screen/new`} data-confirm="Make a new screen link? The screen that is up now stops working and must be opened again. Use this if someone photographed the projector address bar.">
             <Csrf c={c} /><button class="btn btn-ghost btn-sm">New screen link</button>
           </form>
-          {poll.is_open ? (
-            <form method="post" action={`/admin/polls/${poll.id}/close`}
-              data-confirm={`Close voting now?${poll.require_code && stats.onBallot ? ` ${stats.onBallot} voter(s) have the ballot open; they get ${GRACE_SECONDS} seconds to send it.` : ""}`}>
-              <Csrf c={c} /><button class="btn btn-danger">Close poll</button>
-            </form>
-          ) : (
-            <>
-              <form method="post" action={`/admin/polls/${poll.id}/open`}>
-                <Csrf c={c} />
-                <button class="btn btn-primary" disabled={!canOpen} title={canOpen ? undefined : `Add ${W.entries}${poll.require_code ? " and ballot codes" : ""} first`}>
-                  {d.everOpened ? "Reopen poll" : "Open poll"}
-                </button>
-              </form>
-              {d.counted > 0 && d.graceLeft ? (
-                <span class="badge badge-accent">Still counting: late ballots for {d.graceLeft} more seconds. Reload to reveal.</span>
-              ) : d.counted > 0 ? (
-                <>
-                  <form method="post" action={`/admin/polls/${poll.id}/results/toggle`}
-                    data-confirm={d.tiePlaces.length && !poll.results_visible ? `Place ${d.tiePlaces.join(", ")} was decided by a tie-break. Reveal anyway?` : undefined}>
-                    <Csrf c={c} />
-                    <button class={`btn ${poll.results_visible ? "btn-ghost" : "btn-secondary"}`}>{poll.results_visible ? "Hide public results" : "Reveal results to public"}</button>
-                  </form>
-                  <a href={`/admin/polls/${poll.id}/export/winners`} class="btn btn-ghost btn-sm">Export winners CSV</a>
-                </>
-              ) : null}
-            </>
-          )}
         </div>
+        {poll.results_visible && !poll.is_open ? (
+          <p class="muted small" style="margin-top:0.85rem;">Results are public at <code style="user-select:all;">/poll/{poll.id}/results</code></p>
+        ) : null}
+        {d.urlWarning && (poll.is_open || !d.everOpened) ? <div class="warn-box" style="margin:1rem 0 0;">{d.urlWarning}</div> : null}
         {d.tiePlaces.length && !poll.is_open ? (
           <div class="warn-box" style="margin:1rem 0 0;">
             Place{d.tiePlaces.length > 1 ? "s" : ""} {d.tiePlaces.join(", ")} {d.tiePlaces.length > 1 ? "were" : "was"} decided by a tie-break.
             Read the note in the round breakdown below before you reveal, so you can explain it to the room.
-          </div>
-        ) : null}
-        {poll.results_visible && !poll.is_open ? (
-          <div class="public-box">
-            <div class="section-label" style="margin-bottom:0.4rem;">Public results</div>
-            <div class="action-grid">
-              <a href={`/poll/${poll.id}/results?show=1`} target="_blank" class="btn btn-primary btn-sm">Open projector view ↗</a>
-              <a href={`/poll/${poll.id}/results`} target="_blank" class="btn btn-ghost btn-sm">Phone results page ↗</a>
-              <code style="user-select:all;">/poll/{poll.id}/results</code>
-            </div>
           </div>
         ) : null}
       </div>
@@ -769,6 +778,7 @@ const SCREEN_CSS = `
   #qr svg { width: min(38vw, 62vh); height: min(38vw, 62vh); display: block; shape-rendering: crispEdges; }
   .live-eyebrow { font-family: var(--mono); font-size: clamp(1rem, 1.8vw, 1.9rem); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; display: flex; align-items: center; gap: 0.6em; }
   .live-eyebrow .rec-dot { width: 0.6em; height: 0.6em; }
+  .live-eyebrow.open .rec-dot { background: currentColor; box-shadow: 0 0 14px currentColor; }
   .live-eyebrow.open { color: var(--success); }
   .live-eyebrow.wait { color: var(--muted); }
   .live-eyebrow.closed { color: var(--error); }
@@ -861,7 +871,6 @@ export function VotingScreen(c: C, poll: Poll, d: { pollUrl: string; shortUrl: s
             ) : null}
           </div>
           <div class="stale-msg" role="alert">This screen lost its connection. Reload the page (press F5).</div>
-          {d.urlWarning ? <div class="note">{d.urlWarning}</div> : null}
         </div>
       </div>
     </>

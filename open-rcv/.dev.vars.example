@@ -1,3 +1,2 @@
 # Secrets. The Deploy to Cloudflare button asks for these. For local dev, copy this file to .dev.vars.
-ADMIN_PASSWORD=pick-a-long-password # at least 10 characters
-SECRET_KEY= # optional: leave blank and the app makes one on first run
+ADMIN_PASSWORD=pick-a-long-password # at least 10 characters; "pick-a-long-password" itself is refused

@@ -1,3 +1,4 @@
+import { raw } from "hono/html";
 import type { C } from "../ctx";
 import { ordinal, type Poll, type ShownPlacement } from "../db";
 import { page } from "./layout";
@@ -88,34 +89,46 @@ export function ResultsPage(c: C, poll: Poll, placements: ShownPlacement[], ball
 }
 
 const SHOW_CSS = `
-  body.show .container { padding: 2vh 4vw; max-width: none; min-height: 92vh; display: flex; flex-direction: column; }
-  .show-head { text-align: center; margin-bottom: 4vh; }
-  .show-head .eyebrow { font-size: clamp(0.9rem, 1.4vw, 1.4rem); letter-spacing: 0.16em; font-weight: 700; }
-  .show-head h1 { font-size: clamp(2.2rem, min(5.2vw, 8vh), 6rem); margin-top: 1vh; overflow-wrap: anywhere; }
-  .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2.2vh; max-width: 1500px; width: 100%; margin: 0 auto; }
-  .place { display: grid; grid-template-columns: clamp(4rem, 8vw, 9rem) 1fr; align-items: center; border-top: 1px solid var(--border);
-    padding: 2.2vh 0 1vh 1vw; opacity: 0; transform: translateY(1.5vh); transition: opacity 0.6s ease, transform 0.6s ease; }
-  .place.on { opacity: 1; transform: none; }
-  .place .n { font-family: var(--display); font-size: clamp(2.2rem, min(5vw, 7vh), 6rem); font-weight: 900; color: var(--muted); line-height: 1; font-variant-numeric: tabular-nums; }
-  .place .t { font-family: var(--display); text-transform: var(--display-case); letter-spacing: var(--display-tracking); font-size: clamp(1.5rem, min(3.4vw, 4.6vh), 3.8rem); font-weight: var(--display-weight); line-height: 1.02; overflow-wrap: anywhere; }
-  .place .s { font-size: clamp(0.95rem, min(1.6vw, 2.4vh), 1.8rem); color: var(--muted); margin-top: 0.6vh; }
-  .place.first { border-top: 2px solid var(--accent); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%); border-radius: 0 0 var(--radius) var(--radius); }
-  .place.first .n, .place.first .t { color: var(--accent); }
-  .place.first .t { font-size: clamp(2rem, min(5vw, 7vh), 5.6rem); }
-  .hint { text-align: center; color: var(--muted); font-size: clamp(0.8rem, 1vw, 1rem); margin-top: 3vh; }
+  body.show .container { padding: 3vh 4vw; max-width: none; min-height: 100dvh; display: flex; flex-direction: column; }
+  .show-head { text-align: center; margin-bottom: 2.5vh; }
+  .show-brand { display: inline-flex; align-items: center; gap: 0.7em; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); font-size: clamp(0.85rem, min(1.3vw, 2vh), 1.4rem); font-weight: 700; }
+  .show-brand svg { width: 2.2em; height: 2.2em; }
+  .show-head h1 { font-size: clamp(2.2rem, min(5vw, 7.5vh), 6.5rem); margin-top: 1vh; overflow-wrap: anywhere; }
+  .show-head .count { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-size: clamp(0.8rem, min(1.1vw, 1.8vh), 1.2rem); margin-top: 1.2vh; }
+  .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: center; gap: 0.8vh; max-width: min(1200px, 92vw); width: 100%; margin: 0 auto; }
+  .place { display: grid; grid-template-columns: clamp(3.5rem, 7vw, 8rem) 1fr; align-items: center; border-top: 1px solid var(--border); padding: 1.1vh 1.2vw 0.8vh; position: relative; }
+  .place .n { font-family: var(--display); font-size: clamp(2rem, min(4.4vw, 6.5vh), 6rem); font-weight: 900; color: var(--muted); line-height: 1; font-variant-numeric: tabular-nums; transition: color 0.4s ease, opacity 0.4s ease; opacity: 0.45; }
+  .place .who { position: relative; min-height: 1.2em; }
+  .place .t, .place .s { opacity: 0; transform: translateY(1.2vh); transition: opacity 0.6s ease, transform 0.6s ease; }
+  .place .t { font-family: var(--display); text-transform: var(--display-case); letter-spacing: var(--display-tracking); font-size: clamp(1.5rem, min(3.4vw, 5vh), 4.4rem); font-weight: var(--display-weight); line-height: 1.02; overflow-wrap: anywhere; }
+  .place .s { font-size: clamp(0.95rem, min(1.5vw, 2.2vh), 1.9rem); color: var(--muted); margin-top: 0.3vh; transition-delay: 0.15s; }
+  .place .hidden-bar { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: min(60%, 28rem); height: clamp(0.9rem, 2.2vh, 1.6rem); border-radius: 999px;
+    background: repeating-linear-gradient(90deg, var(--border) 0 1.2rem, transparent 1.2rem 1.8rem); transition: opacity 0.3s ease; }
+  .place.on .n { opacity: 1; }
+  .place.on .t, .place.on .s { opacity: 1; transform: none; }
+  .place.on .hidden-bar { opacity: 0; }
+  .place.first { border-top: 2px solid var(--accent); border-radius: 0 0 var(--radius) var(--radius); }
+  .place.first .t { font-size: clamp(1.9rem, min(4.6vw, 7vh), 6.2rem); }
+  .place.first.on { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 75%); }
+  .place.first.on .n, .place.first.on .t { color: var(--accent); }
+  .place.first.on .t { animation: winner 0.9s ease 0.1s both; }
+  @keyframes winner { 0% { opacity: 0; transform: scale(0.94); letter-spacing: 0.06em; } 100% { opacity: 1; transform: none; } }
+  .hint { text-align: center; color: var(--muted); font-size: clamp(0.8rem, 1vw, 1rem); margin-top: 1.5vh; transition: opacity 0.6s ease; }
+  .hint.gone { opacity: 0; }
   .hint kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.4rem; font-family: var(--mono); }
-  @media (prefers-reduced-motion: reduce) { .place { transition: none; transform: none; } }`;
+  @media (prefers-reduced-motion: reduce) { .place .t, .place .s, .place .n, .hidden-bar { transition: none; transform: none; } .place.first.on .t { animation: none; } }`;
 
 export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ballots: number) {
-  const b = c.get("brand").config;
+  const brand = c.get("brand");
   return page(c, {
     title: `${poll.name} results`, bodyClass: "compact show", chrome: false,
-    head: <style>{SHOW_CSS}</style>, scripts: <script src="/reveal.js" defer></script>,
+    head: <style>{raw(SHOW_CSS)}</style>, scripts: <script src="/reveal.js" defer></script>,
   }, (
     <>
       <div class="show-head">
-        <div class="eyebrow">{b.name} · Ranked choice results · {ballots} ballots</div>
+        <div class="show-brand">{raw(brand.logo)}<span>{brand.config.name}</span></div>
         <h1>{poll.name}</h1>
+        <div class="count">Ranked choice results · {ballots} ballots</div>
       </div>
       {placements.length ? (
         <>
@@ -123,7 +136,8 @@ export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ball
             {placements.map((p) => (
               <div class={`place${p.place === 1 ? " first" : ""}`} data-place={String(p.place)}>
                 <div class="n">{p.place}</div>
-                <div>
+                <div class="who">
+                  <div class="hidden-bar" aria-hidden="true"></div>
                   <div class="t">{p.label}</div>
                   {p.creator ? <div class="s">{p.creator}</div> : null}
                 </div>

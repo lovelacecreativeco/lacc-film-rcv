@@ -17,10 +17,7 @@
   "cloudflare": {
     "bindings": {
       "ADMIN_PASSWORD": {
-        "description": "The password for **/admin**. At least 10 characters. Pick something long; you type it once per laptop."
-      },
-      "SECRET_KEY": {
-        "description": "Optional. Signs cookies. Leave blank and the app makes one on first run. To set it yourself: `openssl rand -hex 32`."
+        "description": "The password for **/admin**. At least 10 characters, not a common default. You type it once per laptop."
       }
     }
   },

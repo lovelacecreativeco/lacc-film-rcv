@@ -4,7 +4,7 @@
   "org": "Los Angeles City College",
   "orgUrl": "https://lacccinematv.com",
   "orgLinkLabel": "lacccinematv.com",
-  "tagline": "Ranked Choice Voting",
+  "tagline": "Film voting",
   "scheme": "dark",
   "colors": {
     "bg": "#0e0d0c",
@@ -21,7 +21,7 @@
     "accent2Hi": "#fdba74",
     "success": "#46c27a",
     "error": "#f0806e",
-    "rec": "#e5484d"
+    "rec": "#ff4d55"
   },
   "fonts": {
     "css": "https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@700;800;900&family=Overpass:wght@400;500;600;700;800&family=Courier+Prime:wght@400;700&display=swap",

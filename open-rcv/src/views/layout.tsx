@@ -51,7 +51,7 @@ export function Layout(c: C, opts: LayoutOpts, children: Child) {
                 <div class="header-sub">{b.org}</div>
               </div>
             </a>
-            <div class="header-tagline">{b.tagline}</div>
+            {b.tagline ? <div class="header-tagline">{b.tagline}</div> : null}
           </header>
         ) : null}
         <div class="container">
@@ -65,7 +65,7 @@ export function Layout(c: C, opts: LayoutOpts, children: Child) {
         {chrome ? (
           <footer class="site">
             <span>{b.copy.footer}</span>
-            <a href={b.orgUrl} target="_blank" rel="noopener">{b.orgLinkLabel}</a>
+            {b.orgUrl ? <a href={b.orgUrl} target="_blank" rel="noopener">{b.orgLinkLabel || b.orgUrl.replace(/^https?:\/\//, "")}</a> : null}
           </footer>
         ) : null}
         {chrome && brandPreviewOn(c) ? (

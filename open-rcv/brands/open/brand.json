@@ -1,10 +1,10 @@
 {
   "$comment": "Everything that makes this deployment look like yours. Copy this folder, edit, then set BRAND in wrangler.jsonc. See README: Make it yours.",
   "name": "OpenRCV",
-  "org": "Rank your favorites",
-  "orgUrl": "https://github.com/",
-  "orgLinkLabel": "Free and open source",
-  "tagline": "Ranked Choice Voting",
+  "org": "Ranked choice voting",
+  "orgUrl": "",
+  "orgLinkLabel": "",
+  "tagline": "",
   "scheme": "light",
   "colors": {
     "bg": "#F4F1EA",
@@ -50,7 +50,7 @@
     "openKicker": "Voting is open",
     "thanksKicker": "Counted",
     "thanksTitle": "Your ballot is in",
-    "footer": "OpenRCV · free ranked choice voting"
+    "footer": "OpenRCV · free and open source"
   },
   "categories": {}
 }

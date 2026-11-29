@@ -6,7 +6,7 @@
   const hint = document.getElementById('hint');
   function draw() {
     places.forEach((el, i) => el.classList.toggle('on', i < shown));
-    hint.style.visibility = shown >= places.length ? 'hidden' : 'visible';
+    if (shown > 0) hint.classList.add('gone');
   }
   const next = () => { if (shown < places.length) { shown++; draw(); } };
   const back = () => { if (shown > 0) { shown--; draw(); } };

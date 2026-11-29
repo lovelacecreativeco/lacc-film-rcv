@@ -52,7 +52,7 @@
     if (f.detail1 && !D.shared.includes('detail1')) parts.push(esc(f.detail1));
     if (f.detail2 && !D.shared.includes('detail2')) parts.push(esc(f.detail2));
     if (f.source) parts.push(esc(f.source));
-    return parts.length ? `<div class="entry-meta">${parts.join(' · ')}</div>` : '';
+    return parts.length ? `<div class="entry-meta">${parts.join('<span class="sep" aria-hidden="true">·</span>')}</div>` : '';
   }
 
   const step = () => editing !== null ? editing : picks.length;
