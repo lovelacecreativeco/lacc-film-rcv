@@ -170,3 +170,10 @@ details > summary { cursor: pointer; font-weight: 700; }
 .stat span { font-family: var(--mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
 .stats { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Brand preview switch: only on your own computer or with BRAND_PREVIEW=1. */
+.brand-preview { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; align-items: center; padding: 4px; border-radius: 999px; background: #111; color: #fff; font: 600 12px/1 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 50; }
+.brand-preview span { padding: 0 8px; opacity: .6; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
+.brand-preview a { color: #fff; text-decoration: none; padding: 6px 12px; border-radius: 999px; }
+.brand-preview a[aria-current] { background: #fff; color: #111; }
+@media print { .brand-preview { display: none; } }

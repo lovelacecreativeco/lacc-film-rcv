@@ -145,3 +145,17 @@ Push that branch to a new public repo, then update the Deploy button link above.
 ## License
 
 GPL v2, the same as the app it was ported from. See `LICENSE`.
+
+## Moving over from the Docker version
+
+If you ran the earlier Docker/Flask Film RCV, you can bring its polls, films, code books and ballots along. Ids are kept, so results stay the same:
+
+```bash
+# on the Docker host: export the old database as JSON
+docker compose exec -T db psql -U rcv -d rcvdb -At -c "$(node scripts/import-flask.mjs --print-query)" > flask.json
+# anywhere with this repo: turn it into SQL and load it into the new, empty D1 database
+node scripts/import-flask.mjs flask.json > flask.sql
+npx wrangler d1 execute DB --remote --file flask.sql
+```
+
+Try it with `--local` first. Run it once, on an empty database.

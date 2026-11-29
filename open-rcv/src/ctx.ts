@@ -9,6 +9,7 @@ export interface Bindings {
   DB: D1Database;
   ASSETS: Fetcher;
   BRAND?: string;
+  BRAND_PREVIEW?: string;
   DISPLAY_TZ?: string;
   PUBLIC_URL?: string;
   ADMIN_PASSWORD?: string;
@@ -69,9 +70,26 @@ export function isHttps(c: C): boolean {
   return new URL(c.req.url).protocol === "https:";
 }
 
+/** Brand preview: on your own computer (or with BRAND_PREVIEW=1), ?brand=lacc switches
+ *  the look for this browser so you can compare brands. Off on a live site by default. */
+export function brandPreviewOn(c: C): boolean {
+  if (c.env.BRAND_PREVIEW === "1") return true;
+  return ["localhost", "127.0.0.1"].includes(new URL(c.req.url).hostname);
+}
+
+function previewBrand(c: C): string | null {
+  if (!brandPreviewOn(c)) return null;
+  const q = c.req.query("brand");
+  if (q && /^[a-z0-9_-]{1,32}$/.test(q)) {
+    setCookie(c, "rcv_brand", q, { path: "/", sameSite: "Lax", httpOnly: true });
+    return q;
+  }
+  return getCookie(c, "rcv_brand") ?? null;
+}
+
 export const sessionMiddleware: MiddlewareHandler<Env> = async (c, next) => {
   c.set("now", Date.now());
-  c.set("brand", getBrand(c.env.BRAND));
+  c.set("brand", getBrand(previewBrand(c) ?? c.env.BRAND));
   const secret = await sessionSecret(c.env);
   c.set("secret", secret);
   const raw = getCookie(c, SESSION_COOKIE);

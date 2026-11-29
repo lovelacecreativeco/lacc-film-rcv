@@ -1,7 +1,8 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { brandTokens } from "../brand";
-import { takeFlashes, type C } from "../ctx";
+import { brandPreviewOn, takeFlashes, type C } from "../ctx";
+import { brands } from "../../brands";
 
 /** JSON that is safe inside a <script> tag. */
 export function jsonScript(id: string, value: unknown) {
@@ -66,6 +67,14 @@ export function Layout(c: C, opts: LayoutOpts, children: Child) {
             <span>{b.copy.footer}</span>
             <a href={b.orgUrl} target="_blank" rel="noopener">{b.orgLinkLabel}</a>
           </footer>
+        ) : null}
+        {chrome && brandPreviewOn(c) ? (
+          <nav class="brand-preview" aria-label="Brand preview">
+            <span>Brand</span>
+            {Object.keys(brands).map((k) => (
+              <a href={`?brand=${k}`} aria-current={k === brand.key ? "true" : undefined}>{k}</a>
+            ))}
+          </nav>
         ) : null}
         {opts.scripts}
       </body>

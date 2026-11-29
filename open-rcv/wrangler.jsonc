@@ -17,6 +17,8 @@
   "vars": {
     // Which folder in brands/ dresses the app. "open" is the neutral default, "lacc" is LACC Cinema & Television.
     "BRAND": "open",
+    // "1" lets ?brand=<name> switch the look per browser on the live site. Always on at localhost.
+    "BRAND_PREVIEW": "0",
     // Time zone for ballot times on admin pages.
     "DISPLAY_TZ": "America/Los_Angeles",
     // Optional. The address voters' phones use, e.g. https://vote.example.edu. Blank = the address admin is opened at.
