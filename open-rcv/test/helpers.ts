@@ -75,3 +75,24 @@ export async function makeBook(codes: string[]) {
 
 export const ballots = async (pollId: number) =>
   (await DB.prepare("SELECT * FROM ballot WHERE poll_id = ? ORDER BY id").bind(pollId).all<any>()).results;
+
+export const ADMIN_PW = "correct-horse-battery";
+export const TEST_SECRET = "test-secret-key-0123456789abcdef";
+
+/** A browser logged in to admin (asserts the login worked). */
+export async function adminBrowser(ip = "10.0.0.1") {
+  const b = new Browser(ip);
+  const r = await b.post("/admin/login", { password: ADMIN_PW }, "/admin/login");
+  if (r.status !== 302 || !r.location?.endsWith("/admin")) throw new Error(`admin login failed: ${r.status} ${r.location}`);
+  return b;
+}
+
+/** Follow redirects from `path` (GET), keeping cookies. */
+export async function follow(b: Browser, path: string, max = 5) {
+  let r = await b.get(path);
+  for (let i = 0; i < max && r.status >= 300 && r.status < 400 && r.location; i++) {
+    const u = new URL(r.location, BASE);
+    r = await b.get(u.pathname + u.search);
+  }
+  return r;
+}

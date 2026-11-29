@@ -3,15 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "description": "White-label ranked-choice voting for screenings, showcases and festivals. Runs free on Cloudflare Workers + D1.",
-  "license": "MIT",
+  "license": "GPL-2.0",
   "type": "module",
   "scripts": {
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
     "test": "vitest run",
+    "demo": "wrangler d1 migrations apply DB --local && wrangler d1 execute DB --local --file scripts/demo.sql",
     "bench": "node scripts/bench.mjs",
     "check": "wrangler types && tsc --noEmit",
     "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
-    "deploy": "npm run db:migrations:apply && wrangler deploy"
+    "deploy": "node scripts/deploy.mjs"
   },
   "cloudflare": {
     "bindings": {
