@@ -114,7 +114,7 @@ export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ball
   }, (
     <>
       <div class="show-head">
-        <div class="eyebrow">{b.org ? `${b.org} · ` : ""}Ranked choice results · {ballots} ballots</div>
+        <div class="eyebrow">{b.name} · Ranked choice results · {ballots} ballots</div>
         <h1>{poll.name}</h1>
       </div>
       {placements.length ? (

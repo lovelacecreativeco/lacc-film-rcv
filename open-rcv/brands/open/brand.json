@@ -1,7 +1,7 @@
 {
   "$comment": "Everything that makes this deployment look like yours. Copy this folder, edit, then set BRAND in wrangler.jsonc. See README: Make it yours.",
   "name": "OpenRCV",
-  "org": "Ranked choice voting",
+  "org": "Rank your favorites",
   "orgUrl": "https://github.com/",
   "orgLinkLabel": "Free and open source",
   "tagline": "Ranked Choice Voting",

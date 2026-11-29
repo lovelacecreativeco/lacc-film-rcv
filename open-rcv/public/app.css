@@ -133,8 +133,11 @@ nav.admin-nav {
 }
 nav.admin-nav .nav-title {
   font-family: var(--display); font-weight: var(--display-weight); text-transform: var(--display-case);
-  letter-spacing: var(--display-tracking); color: var(--text); flex: 1; font-size: 1.5rem; line-height: 1;
+  letter-spacing: var(--display-tracking); color: var(--text); flex: 1 1 14rem; min-width: 0; font-size: 1.6rem; line-height: 1.05; overflow-wrap: anywhere;
 }
+nav.admin-nav .nav-back { display: block; font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); text-decoration: none; margin-bottom: 0.35rem; font-weight: 700; }
+nav.admin-nav .nav-back:hover { color: var(--accent); }
+nav.admin-nav .nav-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 .section-label {
   font-family: var(--mono); font-size: 0.76rem; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.1em; color: var(--muted); margin-bottom: 0.85rem;
@@ -172,7 +175,7 @@ details > summary { cursor: pointer; font-weight: 700; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Brand preview switch: only on your own computer or with BRAND_PREVIEW=1. */
-.brand-preview { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; align-items: center; padding: 4px; border-radius: 999px; background: #111; color: #fff; font: 600 12px/1 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 50; }
+.brand-preview { display: flex; width: max-content; margin: 0 auto 1.25rem; gap: 2px; align-items: center; padding: 4px; border-radius: 999px; background: #111; color: #fff; font: 600 12px/1 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 50; }
 .brand-preview span { padding: 0 8px; opacity: .6; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
 .brand-preview a { color: #fff; text-decoration: none; padding: 6px 12px; border-radius: 999px; }
 .brand-preview a[aria-current] { background: #fff; color: #111; }

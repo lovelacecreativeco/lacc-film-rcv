@@ -25,18 +25,18 @@ function adminPage(c: C, title: string, body: unknown, opts: { live?: boolean; s
 }
 
 function Nav({ c, crumbs, children }: { c: C; crumbs: [string, string][]; children?: unknown }) {
+  const back = crumbs.length > 1 ? crumbs[crumbs.length - 2] : null;
+  const here = crumbs[crumbs.length - 1][1];
   return (
     <nav class="admin-nav">
-      <span class="nav-title">
-        {crumbs.map(([href, label], i) => (
-          <>
-            {i ? <span style="color:var(--border); margin:0 0.4rem;">/</span> : null}
-            {href ? <a href={href} style="color:var(--muted); text-decoration:none; font-size:0.85rem;">{label}</a> : label}
-          </>
-        ))}
-      </span>
-      {children}
-      <form method="post" action="/admin/logout" style="display:inline;"><Csrf c={c} /><button class="btn btn-ghost btn-sm">Log out</button></form>
+      <div class="nav-title">
+        {back ? <a class="nav-back" href={back[0]}>← {back[1].replace(/^← /, "")}</a> : null}
+        {here}
+      </div>
+      <div class="nav-actions">
+        {children}
+        <form method="post" action="/admin/logout" style="display:inline;"><Csrf c={c} /><button class="btn btn-ghost btn-sm">Log out</button></form>
+      </div>
     </nav>
   );
 }
@@ -163,7 +163,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
   const canOpen = d.entries.length > 0 && !(poll.require_code && stats.total <= stats.used);
   return adminPage(c, poll.name, (
     <>
-      <Nav c={c} crumbs={[["/admin", "← All polls"], ["", poll.name]]}>
+      <Nav c={c} crumbs={[["/admin", "All polls"], ["", poll.name]]}>
         <a href={`/poll/${poll.id}`} target="_blank" class="btn btn-ghost btn-sm">View ballot ↗</a>
       </Nav>
 
@@ -612,7 +612,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
 export function AdminBooks(c: C, books: BookSummary[]) {
   return adminPage(c, "Code books", (
     <>
-      <Nav c={c} crumbs={[["/admin", "← All polls"], ["", "Code books"]]} />
+      <Nav c={c} crumbs={[["/admin", "All polls"], ["", "Code books"]]} />
       <div class="card">
         <div class="section-label">New code book</div>
         <p class="muted" style="font-size:0.85rem; margin-bottom:1rem; line-height:1.55;">
@@ -644,7 +644,7 @@ export function AdminBooks(c: C, books: BookSummary[]) {
 export function AdminBook(c: C, book: Book, d: { total: number; printed: number; unprinted: number; polls: (Poll & { used: number })[]; urlWarning: string | null }) {
   return adminPage(c, book.name, (
     <>
-      <Nav c={c} crumbs={[["/admin/books", "← Code books"], ["", book.name]]} />
+      <Nav c={c} crumbs={[["/admin/books", "Code books"], ["", book.name]]} />
       <div class="card">
         <div class="section-label">Codes</div>
         <div class="stat-row">
