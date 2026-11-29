@@ -17,10 +17,13 @@ export interface BrandConfig {
     "creator" | "category" | "tags" | "detail1" | "detail2", string>;
   copy: { openKicker: string; thanksKicker: string; thanksTitle: string; footer: string };
   categories: Record<string, { label: string; color: string }>;
+  /** Example rows for the CSV template: title, creator, tags, category, detail 1, detail 2. */
+  sampleEntries?: string[][];
 }
 
 export interface Brand {
   key: string;
+  missing?: string; // the BRAND value asked for, when no such brand exists
   config: BrandConfig;
   logo: string;
   css: string;
@@ -29,7 +32,9 @@ export interface Brand {
 export function getBrand(key: string | undefined): Brand {
   const k = (key || "open") as keyof typeof brands;
   const b = brands[k] ?? brands.open;
-  return { key: brands[k] ? k : "open", config: b.config as BrandConfig, logo: b.logo, css: b.css };
+  const missing = key && !brands[k] ? key : undefined;
+  if (missing) console.error(`BRAND "${missing}" is not in brands/index.ts. Showing the "open" brand.`);
+  return { key: brands[k] ? k : "open", config: b.config as BrandConfig, logo: b.logo, css: b.css, missing };
 }
 
 const GRAIN = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";

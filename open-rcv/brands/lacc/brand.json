@@ -29,7 +29,11 @@
     "body": "\"Overpass\", \"Segoe UI\", system-ui, sans-serif",
     "mono": "\"Courier Prime\", \"Courier New\", Courier, monospace"
   },
-  "display": { "uppercase": true, "weight": 800, "tracking": "-0.01em" },
+  "display": {
+    "uppercase": true,
+    "weight": 800,
+    "tracking": "-0.01em"
+  },
   "radius": "12px",
   "grain": true,
   "words": {
@@ -53,9 +57,47 @@
     "footer": "LACC Cinema & Television · Film RCV"
   },
   "categories": {
-    "CINEMA002": { "label": "Cinema 002", "color": "#4caf50" },
-    "CINEMA010": { "label": "Cinema 010", "color": "#4090c0" },
-    "CINEMA012": { "label": "Cinema 012", "color": "#9040c0" },
-    "CINEMA033": { "label": "Cinema 033", "color": "#c09040" }
-  }
+    "CINEMA002": {
+      "label": "Cinema 002",
+      "color": "#4caf50"
+    },
+    "CINEMA010": {
+      "label": "Cinema 010",
+      "color": "#4090c0"
+    },
+    "CINEMA012": {
+      "label": "Cinema 012",
+      "color": "#9040c0"
+    },
+    "CINEMA033": {
+      "label": "Cinema 033",
+      "color": "#c09040"
+    }
+  },
+  "sampleEntries": [
+    [
+      "My Short Film",
+      "Jane Smith",
+      "Drama, Thriller",
+      "Cinema 033",
+      "Prof. Garcia",
+      "Fall 2025"
+    ],
+    [
+      "Another Story",
+      "Alex Johnson",
+      "Documentary",
+      "Cinema 002",
+      "Prof. Kim",
+      "Fall 2025"
+    ],
+    [
+      "The Final Frame",
+      "Sam Lee",
+      "Horror, Sci-Fi",
+      "Cinema 012",
+      "Prof. Patel",
+      "Spring 2026"
+    ]
+  ]
 }

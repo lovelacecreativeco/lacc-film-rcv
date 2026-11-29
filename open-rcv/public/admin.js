@@ -31,8 +31,21 @@ document.addEventListener('click', e => {
 
 // Keep counts and the ballot list current while voting is open, without
 // reloading the page (so a half-typed form isn't lost).
+// Pauses while the tab is hidden and stops after 30 minutes without input, so a tab left
+// open for days can't use up the free plan's daily database reads.
 if (document.body.dataset.live === '1') {
-  setInterval(async () => {
+  let lastInput = Date.now();
+  ['mousemove', 'keydown', 'touchstart', 'scroll'].forEach(ev => document.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true }));
+  const timer = setInterval(async () => {
+    if (document.hidden) return;
+    if (Date.now() - lastInput > 30 * 60 * 1000) {
+      clearInterval(timer);
+      const note = document.createElement('div');
+      note.className = 'flash success';
+      note.textContent = 'Live updates paused after 30 minutes without activity. Reload to see new ballots.';
+      document.querySelector('.container').prepend(note);
+      return;
+    }
     try {
       const r = await fetch(location.pathname, { cache: 'no-store' });
       if (!r.ok || r.redirected) return;

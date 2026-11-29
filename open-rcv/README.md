@@ -110,12 +110,15 @@ Cloudflare's free plan allows 100,000 Worker requests a day and 10 ms of CPU tim
 - A voter uses about 5 to 10 requests. A 300-person showcase uses a few thousand.
 - Counting 300 ballots across 40 entries, all five places, takes about 1.5 ms (`npm run bench`).
 - The voting screen checks for updates every 5 seconds: about 720 requests an hour per projector.
+- An admin page left open on a running poll refreshes every 8 seconds. It pauses while the tab is hidden and stops after 30 minutes without activity, so a forgotten tab can't use up the day's database reads.
+- At 300 ballots and 40 entries, the public results page is about 12 KB. Each place's round-by-round count loads on its own, and long counts fold their early rounds into one line each.
 - Limits reset at midnight UTC. Past a limit, requests fail until the reset.
 
 ## What it can't stop
 
 - In **Open** mode, one person can vote again from a private window or a second phone. That isn't flagged, though bursts show in the per-minute strip. Use **Guarded** mode when that matters.
-- **Room PIN** can be texted to a friend. **Scan the screen** links work for about a minute after they leave the screen.
+- **Room PIN** can be texted to a friend, and it only slows down remote guessing (a phone is locked out after 10 wrong tries, but a script can use fresh browsers).
+- **Scan the screen:** one scanned link works for about a minute after it leaves the screen, and in that minute it can be reused from private windows. The Ballots list counts ballots per QR, and **Void these** removes a batch from one QR.
 - One deployment has one organizer password. There are no user accounts.
 - Slips are only as secret as the paper they're printed on.
 

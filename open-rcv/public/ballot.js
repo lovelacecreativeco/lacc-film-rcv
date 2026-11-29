@@ -43,6 +43,11 @@
     submitBtn.style.opacity = '0.6';
   });
 
+  // Back from a failed send (or the browser's back-forward cache): unlock the button.
+  window.addEventListener('pageshow', e => {
+    if (e.persisted && submitBtn) { delete submitBtn.dataset.sent; submitBtn.textContent = 'Submit my ballot'; submitBtn.style.opacity = ''; }
+  });
+
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
   function metaLine(f) {

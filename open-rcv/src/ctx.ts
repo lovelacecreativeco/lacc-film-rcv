@@ -74,7 +74,7 @@ export function isHttps(c: C): boolean {
   return new URL(c.req.url).protocol === "https:";
 }
 
-/** Brand preview: on your own computer (or with BRAND_PREVIEW=1), ?brand=lacc switches
+/** Brand preview: on your own computer (or with BRAND_PREVIEW=1), ?brand=<name> switches
  *  the look for this browser so you can compare brands. Off on a live site by default. */
 export function brandPreviewOn(c: C): boolean {
   if (c.env.BRAND_PREVIEW === "1") return true;

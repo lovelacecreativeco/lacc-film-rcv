@@ -139,6 +139,15 @@ async function loadPoll(c: C): Promise<Poll | null> {
 const notFound = (c: C) => errorPage(c, "Page not found", "That poll doesn't exist any more.");
 const toPoll = (c: C, id: number, hash = "") => c.redirect(`/admin/polls/${id}${hash}`);
 
+/** Removing an entry after ballots exist silently changes the count (its votes move down the
+ *  ballots), so it waits until the ballots are cleared. */
+async function refuseWithBallots(c: C, poll: Poll, what: string) {
+  const n = await count(c, "SELECT COUNT(*) AS n FROM ballot WHERE poll_id = ?", poll.id);
+  if (!n) return null;
+  flash(c, `This poll has ${n} ballot(s), so ${what} would change the count. Clear the ballots first (Danger zone) if you really mean to.`, "error");
+  return toPoll(c, poll.id);
+}
+
 function refuseWhileOpen(c: C, poll: Poll, what: string) {
   if (!poll.is_open) return null;
   flash(c, `Close the poll before ${what}. Changing it mid-vote gives ${c.get("brand").config.words.voters} different ballots.`, "error");
@@ -148,6 +157,8 @@ function refuseWhileOpen(c: C, poll: Poll, what: string) {
 admin.post("/polls/:id/delete", async (c) => {
   const poll = await loadPoll(c);
   if (!poll) return notFound(c);
+  const stop = refuseWhileOpen(c, poll, "deleting it");
+  if (stop) return stop;
   await db(c).batch([
     db(c).prepare("DELETE FROM ballot WHERE poll_id = ?").bind(poll.id),
     db(c).prepare("DELETE FROM code_use WHERE poll_id = ?").bind(poll.id),
@@ -693,6 +704,8 @@ admin.post("/polls/:id/entries/:eid/delete", async (c) => {
   if (!poll) return notFound(c);
   const stop = refuseWhileOpen(c, poll, `removing ${c.get("brand").config.words.entries}`);
   if (stop) return stop;
+  const stop2 = await refuseWithBallots(c, poll, `removing a ${c.get("brand").config.words.entry}`);
+  if (stop2) return stop2;
   const e = await first<Entry>(c, "SELECT * FROM entry WHERE id = ? AND poll_id = ?", intParam(c.req.param("eid")), poll.id);
   if (!e) return errorPage(c, "Page not found", "That entry doesn't exist.");
   await run(c, "DELETE FROM entry WHERE id = ?", e.id);
@@ -730,17 +743,8 @@ admin.post("/polls/:id/entries/upload", async (c) => {
 });
 
 admin.get("/entries/template", (c) => {
-  const lacc = c.get("brand").key === "lacc";
-  const rows: unknown[][] = [csvHeaders(c)];
-  if (lacc) {
-    rows.push(["My Short Film", "Jane Smith", "Drama, Thriller", "Cinema 033", "Prof. Garcia", "Fall 2025"],
-      ["Another Story", "Alex Johnson", "Documentary", "Cinema 002", "Prof. Kim", "Fall 2025"],
-      ["The Final Frame", "Sam Lee", "Horror, Sci-Fi", "Cinema 012", "Prof. Patel", "Spring 2026"]);
-  } else {
-    rows.push(["Night Bus", "Rosa Diaz", "Short, Drama", "Fiction", "", "Round 1"],
-      ["Sound of Tiles", "Omar Haddad", "Documentary", "Nonfiction", "", "Round 1"],
-      ["Paper Moon Pitch", "Team Lark", "Pitch", "Startups", "", "Final"]);
-  }
+  // Example rows come from the brand (brand.json "sampleEntries"), in the brand's column order.
+  const rows: unknown[][] = [csvHeaders(c), ...(c.get("brand").config.sampleEntries ?? [])];
   return csvResponse(c, toCsv(rows), `${c.get("brand").config.words.entries.replace(/\W/g, "")}_template.csv`);
 });
 
@@ -764,6 +768,8 @@ admin.post("/polls/:id/entries/clear", async (c) => {
   const W = c.get("brand").config.words;
   const stop = refuseWhileOpen(c, poll, `clearing ${W.entries}`);
   if (stop) return stop;
+  const stop2 = await refuseWithBallots(c, poll, `clearing the ${W.entries}`);
+  if (stop2) return stop2;
   await run(c, "DELETE FROM entry WHERE poll_id = ?", poll.id);
   flash(c, `All ${W.entries} cleared.`);
   return toPoll(c, poll.id);

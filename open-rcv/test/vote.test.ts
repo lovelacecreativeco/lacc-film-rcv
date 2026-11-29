@@ -166,3 +166,41 @@ describe("round 1 review fixes", () => {
     expect((await copy.get("/admin")).location).toBe("/admin/login");
   });
 });
+
+describe("round 1 review fixes, part 2", () => {
+  it("F7: a phone locked out for wrong PINs is refused even with the right PIN; another phone on the WiFi is not", async () => {
+    const pid = await makePoll({ require_pin: 1, room_pin: "4321" });
+    await addEntries(pid, ["A"]);
+    const bad = new Browser("10.7.0.1");
+    for (let i = 0; i < 10; i++) await bad.get(`/poll/${pid}?pin=${1000 + i}`);
+    const r = await bad.get(`/poll/${pid}?pin=4321`);
+    expect(r.text).toContain("Too many wrong tries from this phone");
+    expect(r.text).not.toContain('id="ballot-data"');
+    const good = new Browser("10.7.0.1");
+    expect((await good.get(`/poll/${pid}?pin=4321`)).text).toContain('id="ballot-data"');
+  });
+
+  it("F10: entries can't be removed once ballots exist, and an open poll can't be deleted", async () => {
+    const { adminBrowser } = await import("./helpers");
+    const pid = await makePoll();
+    const [a, b] = await addEntries(pid, ["A", "B"]);
+    const v = new Browser("10.7.1.1");
+    await v.post(`/poll/${pid}/vote`, { ranking: JSON.stringify([a]) }, `/poll/${pid}`);
+    const adm = await adminBrowser();
+    const t = await adm.csrf(`/admin/polls/${pid}`);
+    await adm.post(`/admin/polls/${pid}/delete`, { csrf_token: t });
+    expect(await DB.prepare("SELECT id FROM poll WHERE id = ?").bind(pid).first()).not.toBeNull();
+    await DB.prepare("UPDATE poll SET is_open = 0 WHERE id = ?").bind(pid).run();
+    await adm.post(`/admin/polls/${pid}/entries/${b}/delete`, { csrf_token: t });
+    await adm.post(`/admin/polls/${pid}/entries/clear`, { csrf_token: t });
+    expect((await DB.prepare("SELECT COUNT(*) n FROM entry WHERE poll_id = ?").bind(pid).first<any>()).n).toBe(2);
+  });
+
+  it("F5: the CSV template rows come from the brand", async () => {
+    const { adminBrowser } = await import("./helpers");
+    const adm = await adminBrowser();
+    const r = await adm.get("/admin/entries/template");
+    expect(r.text.split("\r\n")[0]).toBe("title,by,tags,category,note,round");
+    expect(r.text).toContain("Night Bus");
+  });
+});

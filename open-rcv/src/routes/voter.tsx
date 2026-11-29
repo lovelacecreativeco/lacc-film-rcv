@@ -9,7 +9,7 @@ import {
   normalizeCode, pollEntries, run, type Code, type Entry, type Poll,
 } from "../db";
 import {
-  acceptPin, codeGuessingBlocked, markInRoom, noteWrongCode, pinOk, receiptFor, rememberReceipt,
+  acceptPin, codeGuessingBlocked, codeSessionBlocked, markInRoom, noteWrongCode, pinOk, receiptFor, rememberReceipt,
   roomOk, scanNonce, scanOk, scanTokenValid, tooManyWrong, useDoorCode,
 } from "../guards";
 import { validateRanking } from "../tally";
@@ -171,7 +171,10 @@ voter.get("/poll/:id", async (c) => {
   if (poll.require_pin && !pinOk(c, poll)) {
     const pin = q("pin").replace(/\D/g, "").slice(0, 8);
     if (pin) {
-      if (pin === poll.room_pin) acceptPin(c, poll, pin);
+      // The PIN is 4 digits, so unlike 6-character codes a locked-out phone is refused even with
+      // the right PIN. Only this phone is locked: the rest of the room's WiFi keeps working.
+      if (await codeSessionBlocked(c)) pinError = await tooManyWrong(c, "tries");
+      else if (pin === poll.room_pin) acceptPin(c, poll, pin);
       else if (await codeGuessingBlocked(c)) pinError = await tooManyWrong(c, "tries");
       else {
         await noteWrongCode(c, pollId);

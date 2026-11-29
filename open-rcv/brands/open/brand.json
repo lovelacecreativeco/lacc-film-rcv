@@ -29,7 +29,11 @@
     "body": "\"Helvetica Neue\", Helvetica, Arial, system-ui, sans-serif",
     "mono": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
   },
-  "display": { "uppercase": false, "weight": 800, "tracking": "-0.03em" },
+  "display": {
+    "uppercase": false,
+    "weight": 800,
+    "tracking": "-0.03em"
+  },
   "radius": "0px",
   "grain": false,
   "words": {
@@ -52,5 +56,31 @@
     "thanksTitle": "Your ballot is in",
     "footer": "OpenRCV · free and open source"
   },
-  "categories": {}
+  "categories": {},
+  "sampleEntries": [
+    [
+      "Night Bus",
+      "Rosa Diaz",
+      "Short, Drama",
+      "Fiction",
+      "",
+      "Round 1"
+    ],
+    [
+      "Sound of Tiles",
+      "Omar Haddad",
+      "Documentary",
+      "Nonfiction",
+      "",
+      "Round 1"
+    ],
+    [
+      "Paper Moon Pitch",
+      "Team Lark",
+      "Pitch",
+      "Startups",
+      "",
+      "Final"
+    ]
+  ]
 }

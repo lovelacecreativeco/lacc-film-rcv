@@ -81,6 +81,9 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
   return adminPage(c, "Polls", (
     <>
       <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a></Nav>
+      {c.get("brand").missing && c.get("brand").missing === c.env.BRAND ? (
+        <div class="warn-box">BRAND is set to "{c.get("brand").missing}" in wrangler.jsonc, but there is no brand by that name in brands/index.ts, so the default look is showing. Check the spelling, or add the brand's line to brands/index.ts.</div>
+      ) : null}
       <div class="card">
         <div class="section-label">Create a poll</div>
         <form method="post" action="/admin/polls/create">
