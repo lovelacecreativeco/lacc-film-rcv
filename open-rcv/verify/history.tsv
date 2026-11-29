@@ -1,0 +1,14 @@
+ts	id	event	commit	hash	note	result
+2026-11-29T09:22:19Z	irv-placement	add	4782b35	59985a8db5450de6	Every round of every count matches a hand count; a winner has more than half the active votes or is the last one left; exactly one entry leaves per round except zero-vote entries, which leave together; every tie-break has a note; ballot order never changes the winner; placements are distinct and 1st place is the IRV winner; any ballot naming an entry yields a winner	unchecked
+2026-11-29T09:22:19Z	grace-window	add	4782b35	7f3343c54f6b9b58	After Close, a coded ballot is accepted only if it was opened before Close and sent less than 90 s after it; the countdown shows exactly the seconds left; whenever a late ballot can still be accepted the countdown is above 0, so results never reveal early	unchecked
+2026-11-29T09:22:20Z	one-ballot-per-claim	add	4782b35	4b3028f105f32676	Per poll, a ballot code counts at most once, a screen scan at most once, and an Open-mode browser at most once, even under ten simultaneous submits; every Flask guardrail behavior (69 tests) holds	unchecked
+2026-11-29T09:22:20Z	irv-placement	run	4782b35	59985a8db5450de6	exit 0, 0.3 s	holds
+2026-11-29T09:22:20Z	grace-window	run	4782b35	7f3343c54f6b9b58	exit 0, 0.1 s	holds
+2026-11-29T09:22:20Z	one-ballot-per-claim	run	4782b35	4b3028f105f32676	exit 0, 33.2 s	holds
+2026-11-29T09:23:02Z	irv-placement	run	4782b35	59985a8db5450de6	exit 0, 0.3 s	holds
+2026-11-29T09:23:02Z	grace-window	run	4782b35	7f3343c54f6b9b58	exit 0, 0.1 s	holds
+2026-11-29T09:23:02Z	one-ballot-per-claim	run	4782b35	4b3028f105f32676	exit 0, 17 s	holds
+2026-11-29T09:23:43Z	one-ballot-per-claim	run	4782b35	4b3028f105f32676	exit 0, 20.5 s	holds
+2026-11-29T10:42:33Z	grace-window	run	328eb05	54f9b80ee06e4e1e	exit 0, 0.1 s	holds
+2026-11-29T10:42:33Z	one-ballot-per-claim	run	328eb05	5947a27628641ea4	exit 0, 15.3 s	holds
+2026-11-29T10:42:48Z	one-ballot-per-claim	sync	328eb05	5947a27628641ea4	read voter.tsx changes: Open-mode token pinned at ballot load (round 1 F1), double tap within one browser redirects to thanks, per-network cap (round 3 F3) refuses before insert; the property is unchanged and now covered by the simultaneous-submit test; red run reseeded with an unpinned token	holds

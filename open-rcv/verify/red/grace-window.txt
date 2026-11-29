@@ -1,0 +1,12 @@
+seeded defect: inGrace no longer refuses once results are published (src/db.ts)
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=-60 t=-5s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=-60 t=0s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=-60 t=1s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=-60 t=45s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=-60 t=89s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=0 t=-5s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=0 t=0s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=0 t=1s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=0 t=45s: got true, want false
+FAIL inGrace published=1 open=0 code=1 closed=1 opened=0 t=89s: got true, want false
+FAIL grace: 1044 checks, 10 failed. exhaustive: 512 points (open, codes, close time, published, ballot opened, 8 times around the 90 s edge)

@@ -1,0 +1,25 @@
+seeded defect 1: majority test uses >= instead of > (src/tally.ts)
+FAIL IRV [[1],[1],[2],[2]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[2,1]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[2,3]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[2,4]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[3]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[3,1]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[3,2]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[3,4]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[4]]: round 1: winner without a majority
+FAIL IRV [[1],[1],[2],[4,1]]: round 1: winner without a majority
+FAIL irv: 29068 checks, 2968 failed. exhaustive: 4845 ballot sets (every multiset of up to 4 ballots over 16 ballot kinds, 4 entries)
+
+seeded defect 2: every tied entry is eliminated at once (src/tally.ts)
+FAIL IRV [[1],[1],[2],[2]]: round 2: eliminated 2, must be exactly one
+FAIL IRV [[1],[1],[2],[2]]: no winner although ballots name entries
+FAIL IRV [[1],[1],[2],[2,1]]: round 2: eliminated 2, must be exactly one
+FAIL IRV [[1],[1],[2],[2,1]]: no winner although ballots name entries
+FAIL IRV [[1],[1],[2],[2,3]]: round 2: eliminated 2, must be exactly one
+FAIL IRV [[1],[1],[2],[2,3]]: no winner although ballots name entries
+FAIL IRV [[1],[1],[2],[2,4]]: round 2: eliminated 2, must be exactly one
+FAIL IRV [[1],[1],[2],[2,4]]: no winner although ballots name entries
+FAIL IRV [[1],[1],[2],[3]]: round 2: eliminated 2, must be exactly one
+FAIL IRV [[1],[1],[2],[3,1]]: round 2: eliminated 2, must be exactly one
+FAIL irv: 27860 checks, 4336 failed. exhaustive: 4845 ballot sets (every multiset of up to 4 ballots over 16 ballot kinds, 4 entries)

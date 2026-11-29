@@ -17,7 +17,8 @@
     "check": "wrangler types && tsc --noEmit",
     "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
     "predeploy": "node scripts/brands.mjs",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "verify": "node verify/check.mjs irv && node verify/check.mjs grace"
   },
   "cloudflare": {
     "bindings": {
