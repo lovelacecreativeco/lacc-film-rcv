@@ -95,15 +95,15 @@ const SHOW_CSS = `
   .show-brand svg { width: 2.2em; height: 2.2em; }
   .show-head h1 { font-size: clamp(2.2rem, min(5vw, 7.5vh), 6.5rem); margin-top: 1vh; overflow-wrap: anywhere; }
   .show-head .count { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-size: clamp(0.8rem, min(1.1vw, 1.8vh), 1.2rem); margin-top: 1.2vh; }
-  .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: center; gap: 0.8vh; max-width: min(1200px, 92vw); width: 100%; margin: 0 auto; }
+  .stage { flex: 1; display: flex; flex-direction: column-reverse; justify-content: center; gap: 0.8vh; max-width: min(980px, 92vw); width: 100%; margin: 0 auto; }
   .place { display: grid; grid-template-columns: clamp(3.5rem, 7vw, 8rem) 1fr; align-items: center; border-top: 1px solid var(--border); padding: 1.1vh 1.2vw 0.8vh; position: relative; }
   .place .n { font-family: var(--display); font-size: clamp(2rem, min(4.4vw, 6.5vh), 6rem); font-weight: 900; color: var(--muted); line-height: 1; font-variant-numeric: tabular-nums; transition: color 0.4s ease, opacity 0.4s ease; opacity: 0.45; }
   .place .who { position: relative; min-height: 1.2em; }
   .place .t, .place .s { opacity: 0; transform: translateY(1.2vh); transition: opacity 0.6s ease, transform 0.6s ease; }
-  .place .t { font-family: var(--display); text-transform: var(--display-case); letter-spacing: var(--display-tracking); font-size: clamp(1.5rem, min(3.4vw, 5vh), 4.4rem); font-weight: var(--display-weight); line-height: 1.02; overflow-wrap: anywhere; }
+  .place .t { font-family: var(--display); text-transform: var(--display-case); letter-spacing: var(--display-tracking); font-size: clamp(1.6rem, min(4vw, 5.6vh), 4.6rem); font-weight: var(--display-weight); line-height: 1.02; overflow-wrap: anywhere; }
   .place .s { font-size: clamp(0.95rem, min(1.5vw, 2.2vh), 1.9rem); color: var(--muted); margin-top: 0.3vh; transition-delay: 0.15s; }
-  .place .hidden-bar { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: min(60%, 28rem); height: clamp(0.9rem, 2.2vh, 1.6rem); border-radius: 999px;
-    background: repeating-linear-gradient(90deg, var(--border) 0 1.2rem, transparent 1.2rem 1.8rem); transition: opacity 0.3s ease; }
+  .place .hidden-bar { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-family: var(--display); font-weight: var(--display-weight); text-transform: var(--display-case);
+    font-size: clamp(1.4rem, min(3vw, 4.4vh), 3.6rem); color: var(--control); letter-spacing: 0.02em; transition: opacity 0.3s ease; white-space: nowrap; }
   .place.on .n { opacity: 1; }
   .place.on .t, .place.on .s { opacity: 1; transform: none; }
   .place.on .hidden-bar { opacity: 0; }
@@ -116,6 +116,7 @@ const SHOW_CSS = `
   .hint { text-align: center; color: var(--muted); font-size: clamp(0.8rem, 1vw, 1rem); margin-top: 1.5vh; transition: opacity 0.6s ease; }
   .hint.gone { opacity: 0; }
   .hint kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.4rem; font-family: var(--mono); }
+  @media (max-aspect-ratio: 3/4) { .stage { justify-content: flex-start; } }
   @media (prefers-reduced-motion: reduce) { .place .t, .place .s, .place .n, .hidden-bar { transition: none; transform: none; } .place.first.on .t { animation: none; } }`;
 
 export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ballots: number) {
@@ -137,7 +138,7 @@ export function ResultsShow(c: C, poll: Poll, placements: ShownPlacement[], ball
               <div class={`place${p.place === 1 ? " first" : ""}`} data-place={String(p.place)}>
                 <div class="n">{p.place}</div>
                 <div class="who">
-                  <div class="hidden-bar" aria-hidden="true"></div>
+                  <div class="hidden-bar" aria-hidden="true">{p.place === 1 ? "And the winner is…" : `Who takes ${ordinal(p.place)}?`}</div>
                   <div class="t">{p.label}</div>
                   {p.creator ? <div class="s">{p.creator}</div> : null}
                 </div>

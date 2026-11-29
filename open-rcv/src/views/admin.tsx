@@ -135,7 +135,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
               <div class="meta">{s(p.entries, W.entry, W.entries)} · {s(p.ballots, "ballot")} · created {localTime(c, p.created_at, { month: "short", day: "numeric", year: "numeric" })}</div>
             </div>
             <div class="badges">
-              <span class="badge badge-neutral">{p.require_code ? "Guarded" : "Open mode"}</span>
+              <span class="badge badge-neutral">{p.require_code ? "Ballot codes" : "No codes"}</span>
               <span class={`badge ${p.is_open ? "badge-open" : "badge-closed"}`}>{p.is_open ? "OPEN" : "CLOSED"}</span>
             </div>
           </a>
@@ -174,7 +174,7 @@ export function AdminPoll(c: C, d: AdminPollData) {
           <span class="badge badge-neutral">{s(d.counted, "ballot")}</span>
           {d.voided ? <span class="badge badge-closed">{d.voided} voided</span> : null}
           {poll.is_open && poll.require_code ? <span class="badge badge-neutral">{stats.onBallot} on the ballot now</span> : null}
-          <span class="badge badge-neutral">Mode: {poll.require_code ? "guarded, ballot codes" : "open"}{poll.require_scan ? " + scan the screen" : poll.require_pin ? " + room PIN" : ""}</span>
+          <span class="badge badge-neutral">{poll.require_code ? "Guarded: ballot codes" : "No codes: one per browser"}{poll.require_scan ? " + scan the screen" : poll.require_pin ? " + room PIN" : ""}</span>
           <span class="badge badge-neutral">{s(d.entries.length, W.entry, W.entries)}</span>
           <span class="muted" style="font-size:0.8rem;">Ballot link: <code>/poll/{poll.id}</code></span>
         </div>
@@ -808,6 +808,9 @@ const SCREEN_JS = `
   }
   drawLive();
   // Full screen hides the address bar, so nobody photographs this page's link.
+  let idle; const fsb = document.getElementById('fs-btn');
+  const wake = () => { fsb.style.opacity = ''; clearTimeout(idle); idle = setTimeout(() => { fsb.style.opacity = '0'; }, 3000); };
+  document.addEventListener('mousemove', wake); wake();
   document.getElementById('fs-btn').addEventListener('click', () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen());
   document.addEventListener('fullscreenchange', () => document.body.classList.toggle('fs', !!document.fullscreenElement));
   // Pick up the poll opening or closing, a new PIN or a new QR. If updates stop

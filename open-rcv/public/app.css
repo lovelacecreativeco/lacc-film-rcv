@@ -48,7 +48,7 @@ header.site a.home { display: flex; align-items: center; gap: 0.7rem; min-width:
 }
 .hl { background: var(--accent); color: var(--on-accent); padding: 0 0.12em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .rec-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 10px var(--rec); vertical-align: middle; animation: rec-blink 1.4s steps(2) infinite; }
-@keyframes rec-blink { 50% { opacity: 0.25; } }
+@keyframes rec-blink { 50% { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
 .display-title, h1, h2 {
   font-family: var(--display); font-weight: var(--display-weight); text-transform: var(--display-case);
@@ -184,3 +184,4 @@ details > summary { cursor: pointer; font-weight: 700; }
 .btn-danger-quiet { background: transparent; color: var(--error); border-color: color-mix(in srgb, var(--error) 60%, var(--border)); }
 .btn-danger-quiet:hover { background: color-mix(in srgb, var(--error) 12%, transparent); opacity: 1; }
 .badge-neutral { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+@media (max-width: 360px) { footer.site { letter-spacing: 0.02em; } }
