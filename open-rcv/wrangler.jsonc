@@ -25,7 +25,14 @@
     // A whole room on one WiFi shares a network, so only set this for a poll on the open internet, e.g. "120".
     "OPEN_NETWORK_LIMIT": "0",
     // Optional. The address voters' phones use, e.g. https://vote.example.edu. Blank = the address admin is opened at.
-    "PUBLIC_URL": ""
+    "PUBLIC_URL": "https://vote.lacccinematv.com",
+    // Optional per-person sign-in with Cloudflare Access (README: "Sign-in for each organizer").
+    // Your Zero Trust team domain, e.g. "lacc.cloudflareaccess.com". Blank = admin password only.
+    "ACCESS_TEAM_DOMAIN": "lovelacecreative.cloudflareaccess.com",
+    // The Access application's "Application Audience (AUD) Tag".
+    "ACCESS_AUD": "5b40979e1c3cc1177a4ad5d0d5c08b3e621e9736478c895aec2cd0a00b297239",
+    // Emails that see and manage every poll and can change Branding, separated by commas.
+    "SUPER_ADMINS": "lovelaba@laccd.edu, kleinkr@laccd.edu"
   },
   "observability": { "enabled": true }
 }

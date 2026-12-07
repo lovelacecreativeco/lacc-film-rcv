@@ -10,7 +10,7 @@ export interface Poll {
   require_pin: number; room_pin: string | null;
   require_scan: number; room_key: string | null;
   door_code: string | null; door_expires: number | null;
-  screen_key: string | null; top_n: number; wrong_codes: number; created_at: number;
+  screen_key: string | null; top_n: number; wrong_codes: number; created_at: number; owner: string | null;
 }
 
 export interface Entry {
@@ -19,7 +19,7 @@ export interface Entry {
   source_poll_id: number | null; source_entry_id: number | null; created_at: number;
 }
 
-export interface Book { id: number; name: string; created_at: number }
+export interface Book { id: number; name: string; created_at: number; owner: string | null }
 export interface Code { id: number; book_id: number; code: string; created_at: number; printed_at: number | null }
 export interface CodeUse { id: number; code_id: number; poll_id: number; opened_at: number | null; used_at: number | null }
 export interface Ballot {

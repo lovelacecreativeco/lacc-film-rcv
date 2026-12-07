@@ -16,7 +16,13 @@ export interface Bindings {
   PUBLIC_URL?: string;
   ADMIN_PASSWORD?: string;
   SECRET_KEY?: string;
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  SUPER_ADMINS?: string;
 }
+
+/** Who is using admin. Signed in through Cloudflare Access (an email), or with the admin password. */
+export interface Who { email: string | null; superAdmin: boolean; via: "access" | "password" }
 
 export interface Receipt { code: string; at: number; picks: number[] }
 
@@ -38,7 +44,7 @@ export interface Session {
 
 export type Env = {
   Bindings: Bindings;
-  Variables: { s: Session; dirty: boolean; secret: string; brand: Brand; folderBrand: Brand; now: number; form: Form };
+  Variables: { s: Session; dirty: boolean; secret: string; brand: Brand; folderBrand: Brand; now: number; form: Form; who: Who | null | undefined };
 };
 export type Form = Record<string, string> & { _files?: Record<string, File>; _all?: Record<string, string[]> };
 export type C = Context<Env>;

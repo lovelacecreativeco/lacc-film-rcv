@@ -1,6 +1,6 @@
 import { raw } from "hono/html";
 import { categoryStyle } from "../brand";
-import { csrfToken, type C } from "../ctx";
+import { csrfToken, type C, type Who } from "../ctx";
 import { GRACE_SECONDS, localTime, ordinal, type Book, type Code, type Entry, type Poll, type ShownPlacement } from "../db";
 import type { BallotRow, BookSummary, ImportSource, PollSummary } from "../routes/admin";
 import { page } from "./layout";
@@ -37,27 +37,59 @@ function Nav({ c, crumbs, children }: { c: C; crumbs: [string, string][]; childr
       </div>
       <div class="nav-actions">
         {children}
-        <form method="post" action="/admin/logout" style="display:inline;"><Csrf c={c} /><button class="btn btn-ghost btn-sm">Log out</button></form>
+        <WhoBadge who={c.get("who") ?? null} />
+        <form method="post" action="/admin/logout" style="display:inline;"><Csrf c={c} /><button class="btn btn-ghost btn-sm">{c.get("who")?.via === "access" ? "Sign out" : "Log out"}</button></form>
       </div>
     </nav>
   );
 }
 
+function WhoBadge({ who }: { who: Who | null }) {
+  if (!who) return null;
+  const label = who.email ?? "Admin password";
+  return <span class="muted small who" title={who.superAdmin ? "Super admin: sees every poll" : "Sees your own polls"}>{label}{who.superAdmin ? " · super admin" : ""}</span>;
+}
+
+/** "Prof. Ana Garcia" style label for an owner email, for super admins' lists. */
+export const ownerLabel = (owner: string | null) => owner ?? "No owner";
+
 // ── Login and first-run setup ────────────────────────────────────────────────
-export function AdminLogin(c: C, status = 200) {
+export function AdminLogin(c: C, status = 200, opts: { access: boolean; password: boolean } = { access: false, password: true }) {
   return adminPage(c, "Log in", (
-    <div class="card" style="max-width:380px; margin:0 auto;">
-      <h2>Organizer login</h2>
-      <form method="post" action="/admin/login">
-        <Csrf c={c} />
-        <div class="form-group" style="margin-bottom:1rem;">
-          <label for="password">Password</label>
-          <input type="password" name="password" id="password" autofocus required autocomplete="current-password" />
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">Log in</button>
-      </form>
+    <div class="card" style="max-width:420px; margin:0 auto;">
+      <h2>Organizer sign-in</h2>
+      {opts.access ? (
+        <>
+          <p class="lead" style="margin-bottom:1rem;">Sign in with your school account. You'll see the polls you made.</p>
+          <a href="/admin" class="btn btn-primary btn-block">Sign in</a>
+          <p class="muted small" style="margin-top:0.75rem;">If this page keeps coming back, ask the site admin to add your email to the Cloudflare Access policy for /admin.</p>
+        </>
+      ) : null}
+      {opts.access && opts.password ? <div class="section-label" style="margin-top:1.5rem;">Or the site admin password</div> : null}
+      {opts.password ? (
+        <form method="post" action="/admin/login">
+          <Csrf c={c} />
+          <div class="form-group" style="margin-bottom:1rem;">
+            <label for="password">Password</label>
+            <input type="password" name="password" id="password" autofocus={!opts.access} required autocomplete="current-password" />
+          </div>
+          <button type="submit" class={`btn ${opts.access ? "btn-ghost" : "btn-primary"} btn-block`}>Log in</button>
+        </form>
+      ) : null}
     </div>
   ), { status });
+}
+
+export function AdminNotAllowed(c: C) {
+  return adminPage(c, "Not allowed", (
+    <>
+      <Nav c={c} crumbs={[["/admin", "All polls"], ["", "Not allowed"]]} />
+      <div class="card" style="max-width:560px;">
+        <h2>Only super admins can do that</h2>
+        <p class="lead">Branding and poll owners are shared by everyone on this site, so only the emails in SUPER_ADMINS can change them. Ask your site admin.</p>
+      </div>
+    </>
+  ), { status: 403 });
 }
 
 export function AdminSetup(c: C, problem: string) {
@@ -82,7 +114,7 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
   const W = c.get("brand").config.words;
   return adminPage(c, "Polls", (
     <>
-      <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a><a href="/admin/brand" class="btn btn-ghost btn-sm">Branding</a></Nav>
+      <Nav c={c} crumbs={[["", "Admin"]]}><a href="/admin/books" class="btn btn-ghost btn-sm">Code books</a>{c.get("who")?.superAdmin ? <a href="/admin/brand" class="btn btn-ghost btn-sm">Branding</a> : null}</Nav>
       {c.get("brand").missing && c.get("brand").missing === c.env.BRAND ? (
         <div class="warn-box">BRAND is set to "{c.get("brand").missing}" in wrangler.jsonc, but there is no folder brands/{c.get("brand").missing}/ with a brand.json, so the default look is showing. Check that the spelling matches the folder name exactly (lower case), then deploy again.</div>
       ) : null}
@@ -132,12 +164,12 @@ export function AdminHome(c: C, polls: PollSummary[], books: Book[]) {
         {raw(`<script>(function(){const r=document.getElementById('book-row');const f=()=>{r.style.display=document.querySelector('input[name="require_code"][value="1"]').checked?'':'none'};document.querySelectorAll('input[name="require_code"]').forEach(x=>x.addEventListener('change',f));f();})()</script>`)}
       </div>
       <div class="card">
-        <div class="section-label">All polls ({polls.length})</div>
+        <div class="section-label">{c.get("who")?.superAdmin ? "All polls" : "Your polls"} ({polls.length})</div>
         {polls.length ? polls.map((p) => (
           <a href={`/admin/polls/${p.id}`} class="poll-card">
             <div class="info">
               <div class="name">{p.name}</div>
-              <div class="meta">{s(p.entries, W.entry, W.entries)} · {s(p.ballots, "ballot")} · created {localTime(c, p.created_at, { month: "short", day: "numeric", year: "numeric" })}</div>
+              <div class="meta">{s(p.entries, W.entry, W.entries)} · {s(p.ballots, "ballot")} · created {localTime(c, p.created_at, { month: "short", day: "numeric", year: "numeric" })}{c.get("who")?.superAdmin ? ` · ${ownerLabel(p.owner)}` : ""}</div>
             </div>
             <div class="badges">
               <span class="badge badge-neutral">{p.require_code ? "Ballot codes" : "No codes"}</span>
@@ -612,6 +644,18 @@ export function AdminPoll(c: C, d: AdminPollData) {
           </div>
           <button type="submit" class="btn btn-ghost btn-sm">Save changes</button>
         </form>
+        {c.get("who")?.superAdmin ? (
+          <form method="post" action={`/admin/polls/${poll.id}/owner`} style="margin-top:1.25rem;">
+            <Csrf c={c} />
+            <div class="form-group" style="margin-bottom:0.6rem;">
+              <label for="r-owner">Owner</label>
+              <input type="email" id="r-owner" name="owner" value={poll.owner ?? ""} placeholder="professor@school.edu" maxlength={254} style="max-width:360px;" />
+              <span class="muted" style="font-size:0.8rem;">The professor who sees and runs this poll. Blank: only super admins see it.</span>
+            </div>
+            {poll.book_id ? <label class="check"><input type="checkbox" name="with_book" value="1" checked={d.bookPolls <= 1} />Give them its code book too</label> : null}
+            <button type="submit" class="btn btn-ghost btn-sm">Change owner</button>
+          </form>
+        ) : null}
       </div>
 
       <div class="card danger-zone">
@@ -709,6 +753,12 @@ export function AdminBook(c: C, book: Book, d: { total: number; printed: number;
           <Csrf c={c} /><input type="text" name="name" value={book.name} required maxlength={200} style="flex:1; min-width:200px; width:auto;" aria-label="Code book name" />
           <button class="btn btn-ghost btn-sm">Save</button>
         </form>
+        {c.get("who")?.superAdmin ? (
+          <form method="post" action={`/admin/books/${book.id}/owner`} class="inline-form" style="margin-top:0.85rem;">
+            <Csrf c={c} /><input type="email" name="owner" value={book.owner ?? ""} placeholder="Owner: professor@school.edu" maxlength={254} style="flex:1; min-width:200px; width:auto;" aria-label="Code book owner" />
+            <button class="btn btn-ghost btn-sm">Change owner</button>
+          </form>
+        ) : null}
       </div>
     </>
   ));

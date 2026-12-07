@@ -1,11 +1,13 @@
-// Organizer pages. Everything under /admin needs the admin password; the
-// projector's voting screen (/screen/<token>) has its own signed link.
+// Organizer pages. Everything under /admin needs a signed-in person: a Cloudflare Access sign-in
+// (one email per professor, who sees only their own polls and code books) or the admin password
+// (sees everything). The projector's voting screen (/screen/<token>) has its own signed link.
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import {
   ADMIN_SESSION_S, adminPasswordProblem, clearSession, flash, isHttps, publicBase, publicUrlWarning, sess, touch,
-  type C, type Env,
+  type C, type Env, type Who,
 } from "../ctx";
+import { accessConfigured, accessEmail, superAdmins } from "../access";
 import { hmacHex, newCode, randomHex, safeEqual, sign, unsign } from "../crypto";
 import { csvRecords, toCsv } from "../csv";
 import {
@@ -14,7 +16,7 @@ import {
   type Ballot, type Book, type Code, type Entry, type Poll,
 } from "../db";
 import { clearLockouts, doorCodeLive, loginBlocked, newPin, noteWrongLogin, scanToken, SCAN_STEP } from "../guards";
-import { AdminBook, AdminBooks, AdminBrand, AdminHome, AdminLogin, AdminPoll, AdminSetup, PrintSlips, VotingScreen } from "../views/admin";
+import { AdminBook, AdminBooks, AdminBrand, AdminHome, AdminLogin, AdminNotAllowed, AdminPoll, AdminSetup, PrintSlips, VotingScreen } from "../views/admin";
 import { errorPage } from "../views/layout";
 import { article } from "../brand";
 import { contrastWarnings, LOGO_KEY, LOGO_MAX_BYTES, OVERRIDES_KEY, parseOverrides, readBrandForm, sniffImage, type BrandOverrides } from "../brand-ui";
@@ -42,26 +44,54 @@ export async function adminSessionOk(c: C): Promise<boolean> {
   return s.adminFp === (await adminFingerprint(c)) && s.adminEpoch === (await adminEpoch(c));
 }
 
+/** Who is signed in to admin, or null. An Access sign-in wins over a password session. */
+export async function whoAmI(c: C): Promise<Who | null> {
+  const known = c.get("who");
+  if (known !== undefined) return known;
+  let who: Who | null = null;
+  const email = await accessEmail(c);
+  if (email) who = { email, superAdmin: superAdmins(c.env).has(email), via: "access" };
+  else if (!adminPasswordProblem(c.env) && (await adminSessionOk(c))) who = { email: null, superAdmin: true, via: "password" };
+  c.set("who", who);
+  return who;
+}
+export const me = (c: C) => c.get("who")!;
+
+/** A super admin manages every poll and code book; anyone else only the ones they own. */
+export function canManage(who: Who | null, row: { owner: string | null }): boolean {
+  if (!who) return false;
+  return who.superAdmin || (!!who.email && row.owner === who.email);
+}
+/** SQL that limits rows to what this person manages, for a table alias ("p." or ""). */
+function mine(c: C, col = "owner"): [string, unknown[]] {
+  const who = me(c);
+  return who.superAdmin ? ["1 = 1", []] : [`${col} = ?`, [who.email]];
+}
+const ownerOf = (c: C) => me(c).email;
+
 async function trustedAdminDevice(c: C): Promise<boolean> {
   const tok = getCookie(c, ADMIN_DEVICE_COOKIE);
   return !!tok && (await unsign(c.get("secret"), "admin-device", tok, ADMIN_DEVICE_MAX_AGE)) === "admin";
 }
 
 // ── Login ────────────────────────────────────────────────────────────────────
-admin.get("/login", (c) => {
+admin.get("/login", async (c) => {
+  if (await whoAmI(c)) return c.redirect("/admin");
   const problem = adminPasswordProblem(c.env);
-  if (problem) return AdminSetup(c, problem);
-  return AdminLogin(c);
+  if (problem && !accessConfigured(c.env)) return AdminSetup(c, problem);
+  return AdminLogin(c, 200, { access: accessConfigured(c.env), password: !problem });
 });
 
 admin.post("/login", async (c) => {
   const problem = adminPasswordProblem(c.env);
-  if (problem) return AdminSetup(c, problem);
+  if (problem && !accessConfigured(c.env)) return AdminSetup(c, problem);
+  if (problem) return c.redirect("/admin/login");
+  const opts = { access: accessConfigured(c.env), password: true };
   // A laptop that logged in before is never locked out, so a voter flooding
   // wrong passwords from the same WiFi can't stop the organizer.
   if (!(await trustedAdminDevice(c)) && (await loginBlocked(c))) {
     flash(c, "Too many wrong passwords on this network. Wait 10 minutes, or log in from a laptop that has logged in to admin before.", "error");
-    return AdminLogin(c, 429);
+    return AdminLogin(c, 429, opts);
   }
   const typed = c.get("form").password ?? "";
   if (safeEqual(typed, c.env.ADMIN_PASSWORD!)) {
@@ -78,18 +108,21 @@ admin.post("/login", async (c) => {
   }
   await noteWrongLogin(c);
   flash(c, "Incorrect password.", "error");
-  return AdminLogin(c);
+  return AdminLogin(c, 200, opts);
 });
 
 admin.post("/logout", async (c) => {
+  const who = await whoAmI(c);
   if (await adminSessionOk(c)) await run(c, "INSERT INTO settings (key, value) VALUES ('admin_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", randomHex(8));
   clearSession(c);
+  // Signed in through Cloudflare Access: end that sign-in too, or the next page signs straight back in.
+  if (who?.via === "access") return c.redirect("/cdn-cgi/access/logout");
   return c.redirect("/admin/login");
 });
 
-// Everything below needs the admin session.
+// Everything below needs a signed-in person.
 admin.use("*", async (c, next) => {
-  if (!(await adminSessionOk(c))) {
+  if (!(await whoAmI(c))) {
     if (sess(c).admin) clearSession(c);
     return c.redirect("/admin/login");
   }
@@ -101,12 +134,24 @@ admin.use("*", async (c, next) => {
 export interface PollSummary extends Poll { entries: number; ballots: number }
 
 admin.get("/", async (c) => {
+  const [where, args] = mine(c, "p.owner");
   const polls = await all<PollSummary>(c,
     "SELECT p.*, (SELECT COUNT(*) FROM entry e WHERE e.poll_id = p.id) AS entries, " +
-    "(SELECT COUNT(*) FROM ballot b WHERE b.poll_id = p.id AND b.voided = 0) AS ballots FROM poll p ORDER BY p.created_at DESC, p.id DESC");
-  const books = await all<Book>(c, "SELECT * FROM code_book ORDER BY created_at DESC, id DESC");
-  return AdminHome(c, polls, books);
+    `(SELECT COUNT(*) FROM ballot b WHERE b.poll_id = p.id AND b.voided = 0) AS ballots FROM poll p WHERE ${where} ORDER BY p.created_at DESC, p.id DESC`, ...args);
+  return AdminHome(c, polls, await myBooks(c));
 });
+
+async function myBooks(c: C): Promise<Book[]> {
+  const [where, args] = mine(c);
+  return all<Book>(c, `SELECT * FROM code_book WHERE ${where} ORDER BY created_at DESC, id DESC`, ...args);
+}
+/** A code book this person may use, by id. */
+async function myBook(c: C, id: number): Promise<Book | null> {
+  const book = await first<Book>(c, "SELECT * FROM code_book WHERE id = ?", id);
+  return book && canManage(me(c), book) ? book : null;
+}
+const newBook = async (c: C, name: string) =>
+  (await first<Book>(c, "INSERT INTO code_book (name, created_at, owner) VALUES (?, ?, ?) RETURNING *", name, Date.now(), ownerOf(c)))!;
 
 const readTopN = (raw: string | undefined, dflt = 5) => {
   const n = parseInt(raw ?? "", 10);
@@ -122,21 +167,23 @@ admin.post("/polls/create", async (c) => {
   let bookId: number | null = null;
   if (requireCode) {
     const choice = f.book ?? "new";
-    const book = /^\d+$/.test(choice) ? await first<Book>(c, "SELECT * FROM code_book WHERE id = ?", Number(choice)) : null;
-    bookId = book ? book.id : (await first<{ id: number }>(c, "INSERT INTO code_book (name, created_at) VALUES (?, ?) RETURNING id", `${name} codes`, Date.now()))!.id;
+    const book = /^\d+$/.test(choice) ? await myBook(c, Number(choice)) : null;
+    bookId = book ? book.id : (await newBook(c, `${name} codes`)).id;
   }
   const r = await first<{ id: number }>(c,
-    "INSERT INTO poll (name, description, top_n, require_code, require_pin, require_scan, shuffle, book_id, created_at) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id",
+    "INSERT INTO poll (name, description, top_n, require_code, require_pin, require_scan, shuffle, book_id, created_at, owner) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id",
     name, desc, readTopN(f.top_n), requireCode ? 1 : 0, f.room === "pin" || f.require_pin === "1" ? 1 : 0, f.room === "scan" ? 1 : 0,
-    f.shuffle === "1" ? 1 : 0, bookId, Date.now());
+    f.shuffle === "1" ? 1 : 0, bookId, Date.now(), ownerOf(c));
   flash(c, `Poll "${name}" created.`);
   return c.redirect(`/admin/polls/${r!.id}`);
 });
 
 // ── Load the poll for /polls/:id/* ───────────────────────────────────────────
+// Someone else's poll reads as "not found", so ids can't be used to probe other professors' polls.
 async function loadPoll(c: C): Promise<Poll | null> {
   const id = intParam(c.req.param("id"));
-  return Number.isNaN(id) ? null : getPoll(c, id);
+  const poll = Number.isNaN(id) ? null : await getPoll(c, id);
+  return poll && canManage(me(c), poll) ? poll : null;
 }
 const notFound = (c: C) => errorPage(c, "Page not found", "That poll doesn't exist any more.");
 const toPoll = (c: C, id: number, hash = "") => c.redirect(`/admin/polls/${id}${hash}`);
@@ -221,7 +268,7 @@ admin.get("/polls/:id", async (c) => {
   const tiePlaces = placements.filter((p) => p.rounds.some((r) => r.note)).map((p) => p.place);
   const book = poll.book_id ? await first<Book>(c, "SELECT * FROM code_book WHERE id = ?", poll.book_id) : null;
   const bookPolls = poll.book_id ? await count(c, "SELECT COUNT(*) AS n FROM poll WHERE book_id = ?", poll.book_id) : 0;
-  const books = await all<Book>(c, "SELECT * FROM code_book ORDER BY created_at DESC, id DESC");
+  const books = await myBooks(c);
   const sources = await importSources(c, poll);
   const door = poll.require_scan && poll.is_open ? doorCodeLive(poll, now) : "";
 
@@ -331,7 +378,7 @@ admin.post("/polls/:id/codes/require", async (c) => {
   const mode = c.get("form").mode;
   const want = mode === "codes" ? 1 : mode === "open" ? 0 : poll.require_code ? 0 : 1;
   let bookId = poll.book_id;
-  if (want && !bookId) bookId = (await first<{ id: number }>(c, "INSERT INTO code_book (name, created_at) VALUES (?, ?) RETURNING id", `${poll.name} codes`, Date.now()))!.id;
+  if (want && !bookId) bookId = (await newBook(c, `${poll.name} codes`)).id;
   await run(c, "UPDATE poll SET require_code = ?, book_id = ? WHERE id = ?", want, bookId, poll.id);
   flash(c, want ? "Guarded voting: each voter needs a printed ballot code."
     : "Open voting: anyone with the link or the QR on the screen can vote, once per browser. A private window counts as a new browser.");
@@ -357,9 +404,9 @@ admin.post("/polls/:id/book", async (c) => {
   const f = c.get("form");
   let book: Book | null;
   if (f.book === "new") {
-    book = await first<Book>(c, "INSERT INTO code_book (name, created_at) VALUES (?, ?) RETURNING *", (f.name ?? "").trim() || `${poll.name} codes`, Date.now());
+    book = await newBook(c, (f.name ?? "").trim().slice(0, 200) || `${poll.name} codes`);
   } else {
-    book = /^\d+$/.test(f.book ?? "") ? await first<Book>(c, "SELECT * FROM code_book WHERE id = ?", Number(f.book)) : null;
+    book = /^\d+$/.test(f.book ?? "") ? await myBook(c, Number(f.book)) : null;
     if (!book) return errorPage(c, "Page not found", "That code book doesn't exist.");
   }
   await run(c, "UPDATE poll SET book_id = ? WHERE id = ?", book!.id, poll.id);
@@ -463,10 +510,11 @@ screen.get("/screen/:token", async (c) => {
 export interface BookSummary extends Book { codes: number; printed: number; polls: number }
 
 admin.get("/books", async (c) => {
+  const [where, args] = mine(c, "b.owner");
   const books = await all<BookSummary>(c,
     "SELECT b.*, (SELECT COUNT(*) FROM ballot_code x WHERE x.book_id = b.id) AS codes, " +
     "(SELECT COUNT(*) FROM ballot_code x WHERE x.book_id = b.id AND x.printed_at IS NOT NULL) AS printed, " +
-    "(SELECT COUNT(*) FROM poll p WHERE p.book_id = b.id) AS polls FROM code_book b ORDER BY b.created_at DESC, b.id DESC");
+    `(SELECT COUNT(*) FROM poll p WHERE p.book_id = b.id) AS polls FROM code_book b WHERE ${where} ORDER BY b.created_at DESC, b.id DESC`, ...args);
   return AdminBooks(c, books);
 });
 
@@ -483,7 +531,7 @@ function readCount(c: C): number {
 admin.post("/books/create", async (c) => {
   const name = (c.get("form").name ?? "").trim().slice(0, 200);
   if (!name) { flash(c, 'Give the code book a name, e.g. "Fall showcase audience".', "error"); return c.redirect("/admin/books"); }
-  const book = (await first<{ id: number }>(c, "INSERT INTO code_book (name, created_at) VALUES (?, ?) RETURNING id", name, Date.now()))!;
+  const book = await newBook(c, name);
   const n = readCount(c);
   if (n) await newCodes(c, book.id, n);
   flash(c, `Code book "${name}" created${n ? ` with ${n} codes` : ""}.`);
@@ -492,7 +540,7 @@ admin.post("/books/create", async (c) => {
 
 async function loadBook(c: C): Promise<Book | null> {
   const id = intParam(c.req.param("id"));
-  return Number.isNaN(id) ? null : first<Book>(c, "SELECT * FROM code_book WHERE id = ?", id);
+  return Number.isNaN(id) ? null : myBook(c, id);
 }
 const bookNotFound = (c: C) => errorPage(c, "Page not found", "That code book doesn't exist.");
 
@@ -501,8 +549,9 @@ admin.get("/books/:id", async (c) => {
   if (!book) return bookNotFound(c);
   const total = await count(c, "SELECT COUNT(*) AS n FROM ballot_code WHERE book_id = ?", book.id);
   const printed = await count(c, "SELECT COUNT(*) AS n FROM ballot_code WHERE book_id = ? AND printed_at IS NOT NULL", book.id);
+  const [where, args] = mine(c, "p.owner");
   const polls = await all<Poll & { used: number }>(c,
-    "SELECT p.*, (SELECT COUNT(*) FROM code_use u WHERE u.poll_id = p.id AND u.used_at IS NOT NULL) AS used FROM poll p WHERE p.book_id = ? ORDER BY p.created_at", book.id);
+    `SELECT p.*, (SELECT COUNT(*) FROM code_use u WHERE u.poll_id = p.id AND u.used_at IS NOT NULL) AS used FROM poll p WHERE p.book_id = ? AND ${where} ORDER BY p.created_at`, book.id, ...args);
   return AdminBook(c, book, { total, printed, unprinted: total - printed, polls, urlWarning: publicUrlWarning(c) });
 });
 
@@ -558,9 +607,10 @@ admin.post("/books/:id/unused/delete", async (c) => {
 export interface ImportSource { id: number; name: string; ballots: number; counting: number }
 
 async function importSources(c: C, poll: Poll): Promise<ImportSource[]> {
+  const [where, args] = mine(c, "p.owner");
   const polls = await all<Poll & { ballots: number }>(c,
     "SELECT p.*, (SELECT COUNT(*) FROM ballot b WHERE b.poll_id = p.id AND b.voided = 0) AS ballots FROM poll p " +
-    "WHERE p.id != ? AND p.is_open = 0 ORDER BY p.created_at", poll.id);
+    `WHERE p.id != ? AND p.is_open = 0 AND ${where} ORDER BY p.created_at`, poll.id, ...args);
   return polls.filter((p) => p.ballots > 0).map((p) => ({ id: p.id, name: p.name, ballots: p.ballots, counting: stillCounting(p, c.get("now")) }));
 }
 
@@ -581,7 +631,7 @@ admin.post("/polls/:id/import", async (c) => {
   const ties: string[] = [], refused: string[] = [], dropped: string[] = [], short: string[] = [];
   for (const sid of sourceIds) {
     const src = await getPoll(c, sid);
-    if (!src || src.id === poll.id) continue;
+    if (!src || src.id === poll.id || !canManage(me(c), src)) continue;
     if (src.is_open || stillCounting(src, c.get("now"))) { refused.push(src.name); continue; }
     const entries = await pollEntries(c, src.id);
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -792,6 +842,9 @@ const putSetting = (c: C, key: string, value: string) =>
   db(c).prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, value);
 const readOverrides = async (c: C) => parseOverrides((await first<{ value: string }>(c, "SELECT value FROM settings WHERE key = ?", OVERRIDES_KEY))?.value);
 
+// The look is shared by every poll on this site, so only super admins change it.
+admin.use("/brand/*", async (c, next) => (me(c).superAdmin ? next() : AdminNotAllowed(c)));
+admin.use("/brand", async (c, next) => (me(c).superAdmin ? next() : AdminNotAllowed(c)));
 admin.get("/brand", async (c) => AdminBrand(c, await readOverrides(c)));
 
 admin.post("/brand", async (c) => {
@@ -833,4 +886,38 @@ admin.post("/brand/reset", async (c) => {
   ]);
   flash(c, "Branding reset to the folder brand.");
   return c.redirect("/admin/brand");
+});
+
+// ── Owners (super admins only) ───────────────────────────────────────────────
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+function readOwner(c: C): string | null | false {
+  const raw = (c.get("form").owner ?? "").trim().toLowerCase();
+  if (!raw) return null;
+  return EMAIL_RE.test(raw) ? raw : false;
+}
+
+admin.post("/polls/:id/owner", async (c) => {
+  if (!me(c).superAdmin) return AdminNotAllowed(c);
+  const poll = await loadPoll(c);
+  if (!poll) return notFound(c);
+  const owner = readOwner(c);
+  if (owner === false) { flash(c, "That doesn't look like an email address.", "error"); return toPoll(c, poll.id, "#settings"); }
+  const stmts = [db(c).prepare("UPDATE poll SET owner = ? WHERE id = ?").bind(owner, poll.id)];
+  // The poll's code book goes with it, unless another poll still uses that book.
+  const moveBook = c.get("form").with_book === "1" && poll.book_id;
+  if (moveBook) stmts.push(db(c).prepare("UPDATE code_book SET owner = ? WHERE id = ?").bind(owner, poll.book_id));
+  await db(c).batch(stmts);
+  flash(c, owner ? `This poll now belongs to ${owner}${moveBook ? ", with its code book" : ""}.` : "This poll has no owner now. Only super admins see it.");
+  return toPoll(c, poll.id, "#settings");
+});
+
+admin.post("/books/:id/owner", async (c) => {
+  if (!me(c).superAdmin) return AdminNotAllowed(c);
+  const book = await loadBook(c);
+  if (!book) return bookNotFound(c);
+  const owner = readOwner(c);
+  if (owner === false) { flash(c, "That doesn't look like an email address.", "error"); return c.redirect(`/admin/books/${book.id}`); }
+  await run(c, "UPDATE code_book SET owner = ? WHERE id = ?", owner, book.id);
+  flash(c, owner ? `This code book now belongs to ${owner}.` : "This code book has no owner now. Only super admins see it.");
+  return c.redirect(`/admin/books/${book.id}`);
 });

@@ -13,7 +13,7 @@ import {
   roomOk, scanNonce, scanOk, scanTokenValid, tooManyWrong, useDoorCode,
 } from "../guards";
 import { validateRanking } from "../tally";
-import { adminSessionOk } from "./admin";
+import { canManage, whoAmI } from "./admin";
 import { errorPage, jsonScript, page } from "../views/layout";
 import { ResultsPage, ResultsShow } from "../views/results";
 
@@ -470,7 +470,7 @@ voter.get("/poll/:id/results", async (c) => {
   if (!poll) return errorPage(c, "Page not found", "Check the link, or ask the organizer.");
   // Never show a live tally: results are public only once the poll is closed. The organizer may
   // run the projector reveal before publishing, so phones don't show the winner ahead of the room.
-  const preview = !!c.req.query("show") && !poll.is_open && !poll.results_visible && !stillCounting(poll, c.get("now")) && (await adminSessionOk(c));
+  const preview = !!c.req.query("show") && !poll.is_open && !poll.results_visible && !stillCounting(poll, c.get("now")) && canManage(await whoAmI(c), poll);
   if (!preview && (poll.is_open || !poll.results_visible)) return closedPage(c, poll);
   const entries = await pollEntries(c, pollId);
   const placements = await computeResults(c, poll, entries);

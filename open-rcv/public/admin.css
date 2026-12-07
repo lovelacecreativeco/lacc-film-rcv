@@ -80,3 +80,6 @@ label.check input { width: auto; accent-color: var(--accent); }
 .section-jump { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: -1.2rem 0 1rem; }
 .section-jump a { font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); text-decoration: none; padding: 0.3rem 0.6rem; border: 1px solid var(--border); border-radius: var(--pill); }
 .section-jump a:hover { color: var(--accent); border-color: var(--accent); }
+
+/* Who is signed in, next to Sign out. Long emails shorten instead of pushing the buttons off a phone. */
+.nav-actions .who { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; }

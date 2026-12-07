@@ -7,6 +7,8 @@ export const BASE = "https://vote.example.edu";
 /** A browser: keeps cookies, does not follow redirects. */
 export class Browser {
   jar = new Map<string, string>();
+  /** Headers sent with every request, e.g. the Cf-Access-Jwt-Assertion Cloudflare Access adds. */
+  extra: Record<string, string> = {};
   ip: string;
   constructor(ip = "10.0.0.1") { this.ip = ip; }
 
@@ -14,6 +16,7 @@ export class Browser {
     const headers = new Headers(init.headers);
     if (this.jar.size) headers.set("cookie", [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "));
     headers.set("cf-connecting-ip", this.ip);
+    for (const [k, v] of Object.entries(this.extra)) headers.set(k, v);
     const res = await SELF.fetch(BASE + path, { ...init, headers, redirect: "manual" });
     for (const sc of res.headers.getSetCookie()) {
       const [pair] = sc.split(";");

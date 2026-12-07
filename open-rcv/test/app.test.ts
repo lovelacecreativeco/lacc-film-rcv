@@ -310,7 +310,7 @@ describe("admin protections", () => {
   // ADMIN_PASSWORD is a known default. Bindings are fixed per test run, so this
   // calls the app directly with the weak values.
   it("test_refuses_default_secrets (equivalent: setup page + generated SECRET_KEY)", async () => {
-    const weak = { ...(env as any), SECRET_KEY: "change-me-in-prod", ADMIN_PASSWORD: "admin123" };
+    const weak = { ...(env as any), SECRET_KEY: "change-me-in-prod", ADMIN_PASSWORD: "admin123", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" };
     const call = (path: string) => worker.fetch(new Request(BASE + path, { headers: { "cf-connecting-ip": "10.9.9.9" } }), weak, createExecutionContext());
     const r = await call("/admin/login");
     expect(r.status).toBe(503);

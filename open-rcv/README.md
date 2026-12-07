@@ -38,6 +38,7 @@ The projector: the QR voters scan, and the reveal from last place to first.
 - **Import winners.** Pull the top N from earlier polls into a final round.
 - **CSV import and export.** Import entries, export the winners and every ballot.
 - **A grace window.** A guarded voter who had the ballot open when you closed the poll still gets 90 seconds to send it.
+- **A sign-in for each organizer (optional).** With Cloudflare Access, each teacher or organizer signs in with their own school account and sees only their own polls and code books. Super admins see everything. See [Sign-in for each organizer](#sign-in-for-each-organizer).
 
 ## Set it up
 
@@ -88,8 +89,56 @@ npm run deploy
 | Time zone | admin **Branding** page, or `timeZone` in `brand.json` | Times on receipts and admin pages. |
 | `OPEN_NETWORK_LIMIT` | `wrangler.jsonc` vars | Optional cap on ballots per network per minute in Open mode. Off (`"0"`) by default. See [What it can't stop](#what-it-cant-stop). |
 | `SECRET_KEY` | secret, optional | Signs cookies. When it isn't set, the app makes one on first run and keeps it in D1. |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | `wrangler.jsonc` vars, optional | Turn on a sign-in for each organizer through Cloudflare Access. See [Sign-in for each organizer](#sign-in-for-each-organizer). |
+| `SUPER_ADMINS` | `wrangler.jsonc` vars, optional | Emails, separated by commas, that see every poll, can give a poll to someone else, and can change Branding. |
 
 Want your own domain? In the Cloudflare dashboard open the Worker, then **Settings → Domains & Routes**, then set `PUBLIC_URL` to match.
+
+## Sign-in for each organizer
+
+By default there is one admin password, and everyone who knows it sees every poll. If several people run polls (for example, each professor runs votes in their own class), put **Cloudflare Access** in front of `/admin`. Access is part of Cloudflare Zero Trust, which is free for up to 50 users.
+
+When Access is on:
+
+- Each person signs in with their own account: a school Google or Microsoft account, or a one-time code sent to their email. Cloudflare runs the sign-in, so the app stores no passwords and needs no password resets.
+- Each person sees and runs only the polls and code books they made. Another person's poll shows "Page not found", even if someone types its address.
+- Emails in `SUPER_ADMINS` see every poll, can give a poll to someone else, and are the only ones who can change **Branding**.
+- Voters don't sign in. Access covers `/admin` only, so ballots, the voting screen and results work as before.
+- The admin password still works if it's set, and it can see everything. Use it as a backup way in. To turn it off, delete the `ADMIN_PASSWORD` secret.
+
+### Turn it on
+
+You need the site on your own domain (for example `vote.example.edu`, see [Settings after it's live](#settings-after-its-live)). Don't turn on Access for the whole `workers.dev` address: that would make voters sign in too.
+
+1. **Open Zero Trust.** In the Cloudflare dashboard open **Zero Trust**. The first time, pick a team name and the Free plan. Your team domain is `<team-name>.cloudflareaccess.com`. You can find it later under **Settings → Custom Pages**.
+2. **Choose how people sign in.** Under **Settings → Authentication → Login methods**, **One-time PIN** (a code by email) is on already. To use school accounts, add **Google Workspace** or **Microsoft Entra ID** there.
+3. **Add the application.** Go to **Access → Applications → Add an application → Self-hosted**.
+   - Name: for example `Voting admin`.
+   - Domain: your voting domain, with the path `admin`. Add a second path `admin/*`.
+   - Session duration: for example 24 hours.
+4. **Say who may sign in.** Add a policy with action **Allow**. Under **Include**, choose one:
+   - **Emails**: paste the organizers' addresses, one per line.
+   - **Emails ending in**: for example `@example.edu` lets anyone at the school in.
+   - An **Access list** (**My Team → Lists**): keep the organizer list there, and update it without touching the application.
+5. **Copy the audience tag.** Open the application's **Overview** (or **Basic information**) and copy the **Application Audience (AUD) Tag**.
+6. **Tell the app.** In `wrangler.jsonc`, under `vars`:
+   ```jsonc
+   "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com",
+   "ACCESS_AUD": "the-long-aud-tag-you-copied",
+   "SUPER_ADMINS": "you@example.edu, dean@example.edu"
+   ```
+   Then run `npm run deploy`. Set these in `wrangler.jsonc`, not in the dashboard: a deploy replaces variables set in the dashboard with the ones in the file.
+7. **Check it.** Open `/admin` in a private window. Cloudflare should ask you to sign in, then show your email next to **Sign out**.
+
+### Polls made before sign-in
+
+Polls and code books made with the admin password have no owner. Only super admins see them. To give one to a professor, a super admin opens the poll, goes to **Edit poll details → Owner**, types the professor's email and clicks **Change owner**. Leave **Give them its code book too** ticked if no other poll uses that code book. A code book's own page has an owner field as well.
+
+### How it stays safe
+
+Every admin request is checked by the Worker, not just by Cloudflare's sign-in page. Cloudflare Access sends a signed token with each request. The app checks its signature against your team's public keys, plus its audience tag, issuer and expiry. Without a valid token, `/admin` falls back to the password login. So a missing Access policy, or the site's `workers.dev` address, never lets someone in as a professor. The public keys are fetched from your team domain about once an hour. That is the only call the Worker makes to another server.
+
+Removing someone takes effect when their Access session ends. To end it at once, revoke it under **Zero Trust → Access → Applications → your application**, or in their user record under **My Team → Users**.
 
 ## Change the look
 
@@ -97,7 +146,7 @@ There are two ways. Most people only need the first.
 
 ### From admin, no code
 
-Log in and open **Admin → Branding**. You can change:
+Log in and open **Admin → Branding**. With [sign-in for each organizer](#sign-in-for-each-organizer) on, only super admins see this page. You can change:
 
 - **Logo:** upload an SVG, PNG, JPG or WebP (up to 256 KB). It shows in the header, on the projector, on printed slips and as the tab icon.
 - **Names and links:** the name in the header, the line under it, a tagline, the footer link, the time zone.
@@ -159,7 +208,8 @@ Cloudflare's free plan allows 100,000 Worker requests a day and 10 ms of CPU tim
 - In **Open** mode, one person can vote again from a private window or a second phone, and a script can send many ballots. That isn't flagged, though bursts show in the per-minute strip. For a poll on the open internet you can cap ballots per network per minute with `OPEN_NETWORK_LIMIT` in `wrangler.jsonc` (for example `"120"`). It's off by default, because a whole room on one WiFi counts as one network. A refused voter keeps their picks and is asked to send again, and admin shows how many were turned away. A script that switches networks gets past it. Use **Guarded** mode when the result matters.
 - **Room PIN** can be texted to a friend, and it only slows down remote guessing (a phone is locked out after 10 wrong tries, but a script can use fresh browsers).
 - **Scan the screen:** one scanned link works for about a minute after it leaves the screen, and in that minute it can be reused from private windows. The Ballots list counts ballots per QR, and **Void these** removes a batch from one QR.
-- One deployment has one organizer password. There are no user accounts.
+- Without Cloudflare Access, one deployment has one organizer password, and everyone with it sees every poll. Turn on [Sign-in for each organizer](#sign-in-for-each-organizer) to give each person their own polls.
+- A professor's polls are private from other professors in admin, but a poll's ballot and public results pages are open to anyone with the link, as before.
 - Slips are only as secret as the paper they're printed on.
 
 ## How it's built
@@ -173,7 +223,7 @@ Cloudflare's free plan allows 100,000 Worker requests a day and 10 ms of CPU tim
 | QR codes | `public/vendor/qrcode.js` (qrcode-generator, MIT), bundled with the app, so no CDN calls |
 | Tests | vitest with the Workers runtime and a local D1 |
 
-Where things are: `src/routes/voter.tsx` (voting), `src/routes/admin.tsx` (organizer), `src/brand.ts` and `src/brand-ui.ts` (brand folders and the Branding page), `src/guards.ts` (codes, PIN, scan, rate limits), `src/views/` (pages), `public/` (CSS and browser scripts).
+Where things are: `src/routes/voter.tsx` (voting), `src/routes/admin.tsx` (organizer), `src/brand.ts` and `src/brand-ui.ts` (brand folders and the Branding page), `src/guards.ts` (codes, PIN, scan, rate limits), `src/access.ts` (Cloudflare Access sign-in), `src/views/` (pages), `public/` (CSS and browser scripts).
 
 ## License
 
