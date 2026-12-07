@@ -1,0 +1,38 @@
+{
+  // OpenRCV: one Worker, its static files and one D1 database. All on Cloudflare's free plan.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "open-rcv",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-08-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "public", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "open-rcv",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "rules": [{ "type": "Text", "globs": ["**/*.svg", "**/*.css"], "fallthrough": true }],
+  "vars": {
+    // Which folder in brands/ dresses the app. "open" is the neutral default, "lacc" is LACC Cinema & Television.
+    "BRAND": "open",
+    // "1" lets ?brand=<name> switch the look per browser on the live site. Always on at localhost.
+    "BRAND_PREVIEW": "0",
+    // Fallback time zone, used only when the brand.json has no "timeZone".
+    "DISPLAY_TZ": "America/Los_Angeles",
+    // Open mode: at most this many ballots a minute from one network in one poll. "0" (the default) = no cap.
+    // A whole room on one WiFi shares a network, so only set this for a poll on the open internet, e.g. "120".
+    "OPEN_NETWORK_LIMIT": "0",
+    // Optional. The address voters' phones use, e.g. https://vote.example.edu. Blank = the address admin is opened at.
+    "PUBLIC_URL": "https://vote.lacccinematv.com",
+    // Optional per-person sign-in with Cloudflare Access (README: "Sign-in for each organizer").
+    // Your Zero Trust team domain, e.g. "lacc.cloudflareaccess.com". Blank = admin password only.
+    "ACCESS_TEAM_DOMAIN": "lovelacecreative.cloudflareaccess.com",
+    // The Access application's "Application Audience (AUD) Tag".
+    "ACCESS_AUD": "5b40979e1c3cc1177a4ad5d0d5c08b3e621e9736478c895aec2cd0a00b297239",
+    // Emails that see and manage every poll and can change Branding, separated by commas.
+    "SUPER_ADMINS": "lovelaba@laccd.edu, kleinkr@laccd.edu"
+  },
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,105 @@
+{
+  "$comment": "LACC Cinema & Television, in the lacccinematv.com Tungsten look.",
+  "name": "Cinema & Television",
+  "org": "Los Angeles City College",
+  "orgUrl": "https://lacccinematv.com",
+  "orgLinkLabel": "lacccinematv.com",
+  "tagline": "Film voting",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#0e0d0c",
+    "surface": "#1a1815",
+    "surface2": "#26231e",
+    "border": "#36322b",
+    "text": "#f5f1ea",
+    "muted": "#b3ab9c",
+    "control": "#8a8172",
+    "accent": "#ffbf1a",
+    "accentHi": "#ffd35c",
+    "onAccent": "#0e0d0c",
+    "accent2": "#c2410c",
+    "accent2Hi": "#fdba74",
+    "success": "#46c27a",
+    "error": "#f0806e",
+    "rec": "#ff4d55"
+  },
+  "fonts": {
+    "css": "https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@700;800;900&family=Overpass:wght@400;500;600;700;800&family=Courier+Prime:wght@400;700&display=swap",
+    "display": "\"Sofia Sans Extra Condensed\", \"Arial Narrow\", sans-serif",
+    "body": "\"Overpass\", \"Segoe UI\", system-ui, sans-serif",
+    "mono": "\"Courier Prime\", \"Courier New\", Courier, monospace"
+  },
+  "display": {
+    "uppercase": true,
+    "weight": 800,
+    "tracking": "-0.01em"
+  },
+  "radius": "12px",
+  "grain": true,
+  "words": {
+    "entry": "film",
+    "entries": "films",
+    "Entry": "Film",
+    "Entries": "Films",
+    "voter": "student",
+    "voters": "students",
+    "organizer": "organizer",
+    "creator": "Student",
+    "category": "Class",
+    "tags": "Genre",
+    "detail1": "Professor",
+    "detail2": "Semester"
+  },
+  "copy": {
+    "openKicker": "Voting is open",
+    "thanksKicker": "That's a wrap",
+    "thanksTitle": "Your ballot is in",
+    "footer": "LACC Cinema & Television · Film RCV"
+  },
+  "categories": {
+    "CINEMA002": {
+      "label": "Cinema 002",
+      "color": "#4caf50"
+    },
+    "CINEMA010": {
+      "label": "Cinema 010",
+      "color": "#4090c0"
+    },
+    "CINEMA012": {
+      "label": "Cinema 012",
+      "color": "#9040c0"
+    },
+    "CINEMA033": {
+      "label": "Cinema 033",
+      "color": "#c09040"
+    }
+  },
+  "sampleEntries": [
+    {
+      "title": "My Short Film",
+      "creator": "Jane Smith",
+      "tags": "Drama, Thriller",
+      "category": "Cinema 033",
+      "detail1": "Prof. Garcia",
+      "detail2": "Fall 2025"
+    },
+    {
+      "title": "Another Story",
+      "creator": "Alex Johnson",
+      "tags": "Documentary",
+      "category": "Cinema 002",
+      "detail1": "Prof. Kim",
+      "detail2": "Fall 2025"
+    },
+    {
+      "title": "The Final Frame",
+      "creator": "Sam Lee",
+      "tags": "Horror, Sci-Fi",
+      "category": "Cinema 012",
+      "detail1": "Prof. Patel",
+      "detail2": "Spring 2026"
+    }
+  ],
+  "timeZone": "America/Los_Angeles",
+  "buttonRadius": "999px"
+}

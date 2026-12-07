@@ -1,0 +1,35 @@
+seeded defect: Open-mode voter token made fresh per submit instead of pinned at load (src/routes/voter.tsx, copy at /private/tmp/claude-501/-Users-brianlovelace-lacc-film-rcv/c822c160-2ad7-4084-87bc-e227720b4c96/scratchpad/red2/claim)
+raw vitest output, leading indentation stripped:
+
+RUN  v4.1.12 /private/tmp/claude-501/-Users-brianlovelace-lacc-film-rcv/c822c160-2ad7-4084-87bc-e227720b4c96/scratchpad/red2/claim
+
+❯ test/vote.test.ts (20 tests | 1 failed | 19 skipped) 30ms
+× F1: two simultaneous submits from one browser in Open mode count once 29ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+FAIL  test/vote.test.ts > round 1 review fixes > F1: two simultaneous submits from one browser in Open mode count once
+AssertionError: expected 3 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 3
+
+❯ test/vote.test.ts:135:41
+133|     const tok = await v.csrf(`/poll/${pid}`);
+134|     const rs = await Promise.all([1, 2, 3].map(() => v.post(`/poll/${p…
+135|     expect((await ballots(pid)).length).toBe(1);
+|                                         ^
+136|     expect(rs.every((r) => r.location === `/poll/${pid}/thanks`)).toBe…
+137|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+Test Files  1 failed (1)
+Tests  1 failed | 19 skipped (20)
+Start at  02:42:22
+Duration  1.29s (transform 208ms, setup 413ms, import 28ms, tests 30ms, environment 0ms)
+
